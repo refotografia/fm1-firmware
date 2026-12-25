@@ -36,7 +36,7 @@ const p = render(100);
 ok(p > 0.05 && p <= 0.5, `a key sounds (peak ${p.toFixed(3)})`);
 ok(leds()[14] === 1, "a key lights its LED");
 ex.web_keys(0);
-render(20);
+render(260);                                 // (the default RELEASE: 0.64 s)
 ok(render(20) === 0 && leds()[14] === 0, "released: silent, LED dark");
 
 ex.web_buttons(1 << 10);                     // PLAY
@@ -52,7 +52,7 @@ ok(ex.web_screen_draws() > draws, "a knob turned redraws");
 ex.web_midi(0x90, 69, 100);
 ok(render(50) > 0.05, "MIDI note-on sounds");
 ex.web_midi(0x80, 69, 0);
-render(10);
+render(260);
 ok(render(20) === 0, "MIDI note-off: silent");
 
 const t0 = performance.now();

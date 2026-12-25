@@ -26,9 +26,8 @@ static const struct { const char *name; uint8_t btn, v[4]; } PAGE[NPAGE] = {   /
     [PG_SAVE] = {"SAVE", B_SAVE, {NONE, NONE, NONE, NONE}},
 };
 #define BIT(v) (1u << (v))
-#define SOON_V (BIT(V_CUTOFF) | BIT(V_CHORUS) | BIT(V_CRATE) | BIT(V_CDEPTH) | BIT(V_WIDTH) | BIT(V_ATT) | BIT(V_DEC) | \
-                BIT(V_SUS) | BIT(V_REL) | BIT(V_LRATE) | BIT(V_LDEPTH) | BIT(V_LSHAPE) | BIT(V_LTARGET) | BIT(V_RESO) | \
-                BIT(V_SCALE) | BIT(V_ROOT) | BIT(V_GATE) | BIT(V_SWING))
+#define SOON_V (BIT(V_CHORUS) | BIT(V_CRATE) | BIT(V_CDEPTH) | BIT(V_WIDTH) | BIT(V_LRATE) | \
+                BIT(V_LDEPTH) | BIT(V_LSHAPE) | BIT(V_LTARGET) | BIT(V_SCALE) | BIT(V_ROOT) | BIT(V_GATE) | BIT(V_SWING))
 static const uint16_t SCALE[5] = {0xFFF, 0xAB5, 0x5AD, 0x295, 0x555};   /* bit n = n semitones above the root */
 
 static struct {
@@ -203,7 +202,7 @@ static void draw_mid(void)
     uint32_t k, soon = 0;
     cv_begin(240, MID_H, T_BG);
     cv_text(6, 0, &AF_S, PAGE[ui.page].name, T_MID);
-    if (ui.page != PG_GLO && ui.page != PG_EDIT)     /* (EDIT: only one of its knobs waits, and says so) */
+    if (ui.page != PG_GLO)
         for (k = 0; k < 4u; k++)
             soon |= PAGE[ui.page].v[k] != NONE && ((SOON_V >> PAGE[ui.page].v[k]) & 1u);
     switch (ui.page) {

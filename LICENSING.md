@@ -30,12 +30,19 @@ When you add code ported from elsewhere, keep its licence header and add a row b
 
 | What | Licence | Where |
 | --- | --- | --- |
-| The recordings HD01..HD10 by the author of this firmware, in every firmware built from this tree | not named yet: ask the author before reusing them outside this firmware | `assets/samples/` |
+| The recordings HD01..HD10 (a hard disk and a coffee maker) by Guilherme Maranhão, in every firmware built from this tree | CC BY-NC 4.0 (<https://creativecommons.org/licenses/by-nc/4.0/>); see below | `assets/samples/` |
 | Inter Tight font by The Inter Project Authors: the UI text, rasterised into the firmware at build time (`tools/gen_aa_font.py`; the generated tables are not offered as a font, and the font declares no Reserved Font Name) | SIL OFL 1.1 | `assets/fonts/InterTight[wght].ttf`, `LICENSES/OFL-InterTight.txt` (also `assets/fonts/OFL.txt`) |
 | X0X by charlesvestal (<https://github.com/charlesvestal/fm1-x0x>), a Felucca fork: the design of the browser emulator (the worklet, the device clock driven by its audio); its files credit it in their headers | GPL-3.0 | `web/emu/` |
 | graphify by Safi Shamsi and the Graphify contributors (<https://github.com/Graphify-Labs/graphify>): its Claude Code skill (a development aid for Claude's code graph: CLAUDE.md; nothing of it is in the firmware or the web pages) | Apache-2.0 (parts also MIT) | `.claude/skills/graphify/` (with its `LICENSE`, `LICENSE-MIT` and `NOTICE`) |
 | JieLi AC79 SDK by JieLi Technology: three of its files go into every `.fwsc` package (below); none are in this tree | Apache-2.0 | `LICENSES/Apache-2.0.txt` |
 | M-VAVE's official FM-1 firmware V15, unmodified, for the installers' return to the stock firmware; never part of a package | Apache-2.0 | `vendor/m-vave/` (its `README.md`), `LICENSES/Apache-2.0.txt` |
+
+## The recordings and the firmware's licence: open
+
+The recordings are CC BY-NC 4.0, the firmware they are built into is GPL-3.0-only and derives from other people's GPL
+code. The GPL does not allow a further restriction such as "non-commercial" on the whole. Until this is settled (the
+author can also license the recordings under the GPL as part of the firmware, or choose CC BY 4.0 or CC BY-SA 4.0), do
+not distribute a firmware package that holds them. `tools/gen_samples.py` builds without them if `samples.json` is `[]`.
 
 ## JieLi SDK files in the packages (Apache-2.0)
 

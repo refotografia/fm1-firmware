@@ -72,6 +72,10 @@ static void fresh(void)                                 /* a unit straight from 
     fm1_ms += 1100u;
     host_frame();
 }
+static void snappy(void)                                /* a plain envelope, for tests of other things */
+{
+    cur.v[V_ATT] = cur.v[V_DEC] = cur.v[V_REL] = 0;
+}
 static void power_cycle(void)                           /* the app's RAM gone, the flash kept */
 {
     memset(&snd, 0, sizeof snd);
@@ -372,11 +376,195 @@ static void quiet(void)                                 /* everything off and fa
     host_render(buf, 2048);
 }
 
+static double rms(const int32_t *b, uint32_t frames)
+{
+    double s = 0;
+    uint32_t i;
+    for (i = 0; i < frames; i++)
+        s += (double)b[2u * i] * b[2u * i];
+    return sqrt(s / frames);
+}
+
+/* the level of a sine near f in b (Goertzel), as a peak value */
+static double tone_at(const int32_t *b, uint32_t frames, double f)
+{
+    double w = 2 * M_PI * f / FS, c = 2 * cos(w), s0, s1 = 0, s2 = 0;
+    uint32_t i;
+    for (i = 0; i < frames; i++) {
+        s0 = b[2u * i] + c * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+    }
+    return 2 * sqrt(s1 * s1 + s2 * s2 - c * s1 * s2) / frames;
+}
+
+/* render until the level over 5 ms first passes lim (up: rises above, else falls below): seconds */
+static double when(double lim, int up, double most)
+{
+    uint32_t t;
+    for (t = 0; t < most * FS; t += 256u) {
+        host_render(buf, 256);
+        if (up ? rms(buf, 256) > lim : rms(buf, 256) < lim)
+            return (double)t / FS;
+    }
+    return most;
+}
+
+static void envelope(void)
+{
+    double full, t;
+    uint32_t i;
+    int ok = 1;
+    fresh();                                            /* HUM, 131 Hz: 5 ms hold most of a period */
+    snappy();
+    host_midi(0x90, 72, 100);
+    host_render(buf, 8192);
+    full = rms(buf + 2u * 4096u, 4096);
+    quiet();
+    cur.v[V_ATT] = 72;                                  /* 2 ms * 2^9 = 1.02 s; squared: half the level at 0.71 of it */
+    host_midi(0x90, 72, 100);
+    t = when(full / 2, 1, 3);
+    check("ATTACK 1.0 s: half the level after ~0.72 s", fabs(t - 0.72) < 0.06);
+    t += when(full * 0.93, 1, 3);
+    check("... and all of it after ~1 s", t > 0.9 && t < 1.1);
+    cur.v[V_SUS] = 50;                                  /* now below: the decay */
+    cur.v[V_DEC] = 72;
+    t = when(full * 0.27, 0, 3);
+    check("DECAY 1.0 s to SUSTAIN 50 %: a quarter of the level after ~0.5 s", fabs(t - 0.5) < 0.06);
+    host_render(buf, 44032);
+    check("SUSTAIN holds", fabs(rms(buf, 44032) / full - 0.25) < 0.02);
+    cur.v[V_SUS] = 100;
+    host_render(buf, 44032);
+    check("SUSTAIN turned up under the note: it follows", rms(buf + 2u * 40000u, 4000) > full * 0.95);
+    cur.v[V_REL] = 64;                                  /* 5 ms * 2^8 = 1.28 s */
+    host_midi(0x80, 72, 0);
+    t = when(1, 0, 3);
+    check("RELEASE 1.3 s: silent after ~1.25 s, not at once", t > 1.1 && t < 1.35);
+    host_render(buf, 16384);                            /* (the squared tail's last bit) */
+    check("... then exactly silent, the voice free", peak(buf + 2u * 14336u, 2048) == 0 && !snd.v[0].on);
+    cur.v[V_ATT] = 98;                                  /* let go in the middle of a long attack */
+    cur.v[V_REL] = 0;
+    host_midi(0x90, 72, 100);
+    host_render(buf, 44032);
+    host_midi(0x80, 72, 0);
+    host_render(buf, 2048);
+    check("released in the attack: ends at once too", peak(buf + 2u * 1024u, 1024) == 0);
+    for (i = 0; i <= 98u; i += 7u) {                    /* the longest times keep moving */
+        uint32_t e;
+        cur.v[V_ATT] = (int16_t)i;
+        host_midi(0x90, 72, 100);
+        host_render(buf, 64);
+        e = snd.v[snd.newest].env;
+        host_render(buf, 64);
+        ok &= snd.v[snd.newest].env > e || snd.v[snd.newest].env == ENV_MAX;
+        quiet();
+    }
+    check("every ATTACK moves", ok);
+}
+
+static void filter(void)
+{
+    static const int16_t C[5] = {0, 25, 50, 75, 100};
+    double open, lvl[5], hz;
+    uint32_t i, r;
+    int ok = 1;
+    fresh();
+    snappy();
+    cur_smp = 1;                                        /* NOISE */
+    host_midi(0x90, 60, 127);
+    for (i = 0; i < 5u; i++) {
+        cur.v[V_CUTOFF] = C[i];
+        host_render(buf, 4096);
+        host_render(buf, 44032);
+        lvl[i] = rms(buf, 44032);
+        ok &= !i || lvl[i] > lvl[i - 1u] * 1.1;
+    }
+    check("FILTER: noise gets louder with every quarter turn", ok && lvl[0] < lvl[4] / 8);
+    quiet();
+    cur_smp = 0;                                        /* HUM at its own pitch: 130.8 Hz and overtones */
+    cur.v[V_CUTOFF] = 100;
+    host_midi(0x90, 48, 127);
+    host_render(buf, 4096);
+    host_render(buf, 44032);
+    open = tone_at(buf, 44032, 130.81);
+    cur.v[V_CUTOFF] = 13;                               /* 60 Hz * 2^(13/12) = 127 Hz: about the fundamental */
+    host_render(buf, 8192);
+    host_render(buf, 44032);
+    hz = tone_at(buf, 44032, 130.81) / open;
+    check("the corner where the dial says: -3 dB there", hz > 0.64 && hz < 0.74);
+    check("... and the third harmonic 12 dB an octave down",
+          tone_at(buf, 44032, 392.4) / open < 0.16 * 0.14 && tone_at(buf, 44032, 392.4) > 0);
+    cur.v[V_RESO] = 100;
+    host_render(buf, 8192);
+    host_render(buf, 44032);
+    check("RESO: a peak at the corner", tone_at(buf, 44032, 130.81) / open > 2.0);
+    quiet();
+    snd.hold = 1;                                       /* eight loud voices through every setting: bounded, and silent after */
+    cur_smp = 1;
+    for (i = 0; i < NVOICE; i++)
+        host_midi(0x90, 48 + 5 * i, 127);
+    for (r = 0; r <= 100u; r += 50u)
+        for (i = 0; i <= 100u; i += 4u) {
+            uint32_t k;
+            cur.v[V_RESO] = (int16_t)r;
+            cur.v[V_CUTOFF] = (int16_t)(i & 4u ? 100u - i : i);
+            host_render(buf, 1024);
+            for (k = 0; k < NVOICE; k++)
+                ok &= abs(snd.v[k].last) < 65536 && abs(snd.v[k].ic1) < 1 << 29 && abs(snd.v[k].ic2) < 1 << 29;
+        }
+    check("the filter stays bounded at every setting, however fast it is turned", ok);
+    quiet();
+    check("... and ends in exact silence", peak(buf + 2u * 1024u, 1024) == 0);
+}
+
+static void loops(void)
+{
+    int32_t whole, worst = 0, w2 = 0;
+    uint32_t i;
+    fresh();
+    snappy();
+    fm1_in.notes = 1u;                                  /* HUM, a smooth wave: any seam shows as a step */
+    host_render(buf, 1024);
+    host_render(buf, 88064 / 2);
+    whole = max_step(buf, 44032);
+    for (i = 3; i < 100u; i += 6u) {
+        int32_t m;
+        cur.v[V_LOOP] = (int16_t)i;
+        host_render(buf, 1024);
+        host_render(buf, 44032);
+        m = max_step(buf, 44032);
+        worst = m > worst ? m : worst;
+    }
+    check("a loop of any length: no click at its seam", worst < whole * 3 / 2);
+    for (i = 0; i < 60u; i++) {                         /* START and LOOP turned under the note */
+        int32_t m;
+        cur.v[V_START] = (int16_t)(i * 37u % 100u);
+        cur.v[V_LOOP] = (int16_t)(1u + i * 53u % 100u);
+        host_render(buf, 1024);
+        m = max_step(buf, 1024);
+        w2 = m > w2 ? m : w2;
+    }
+    /* a jump of up to twice the peak (~200 times whole) is spread over ~1.5 ms: a slope, not a step */
+    check("START and LOOP turned under a note: no click", w2 < whole * 4);
+    w2 = 0;
+    cur.v[V_START] = 0;
+    for (i = 0; i < 1500u; i++) {                       /* LOOP alone: the voice often lands inside a new fade */
+        int32_t m;
+        cur.v[V_LOOP] = (int16_t)(4u + i * 7u % 13u);
+        host_render(buf, 320);
+        m = max_step(buf, 320);
+        w2 = m > w2 ? m : w2;
+    }
+    check("LOOP turned while its seam plays: no click", w2 < whole * 4);
+    quiet();
+}
+
 static void sound(void)
 {
     double f;
     uint32_t i, step;
-    fresh();                                            /* HUM: C3 (note 48), a strong fundamental */
+    fresh();
+    snappy();                                           /* HUM: C3 (note 48), a strong fundamental */
     host_render(buf, 1024);
     check("silence with nothing held", peak(buf, 1024) == 0);
     fm1_in.notes = 1u;                                  /* key 0: F3, 174.61 Hz */
@@ -515,6 +703,7 @@ static void sound(void)
         check("... and ends in exact silence", end);
     }
     fresh();
+    snappy();
     cur_smp = SMP_N - 1u;                               /* HD10, 0.59 s, once at its own pitch */
     cur.v[V_MODE] = MODE_ONESHOT;
     host_midi(0x90, 60, 100);
@@ -553,6 +742,9 @@ int main(void)
     controls();
     persistence();
     sound();
+    envelope();
+    filter();
+    loops();
     puts(failed ? "APP TEST FAILED" : "app test passed");
     return failed ? 1 : 0;
 }

@@ -1,16 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Guilherme Maranhão */
 /* The sound (audio ISR): keys and MIDI to eight sample voices, HOLD, the mix. A voice reads its sample with linear
- * interpolation through the preset's start / loop region, forward, ping-pong or once. This skeleton gives each note a
- * short ramp up and down; the envelope, the filter, the loop crossfade, the LFO and the chorus come with their
- * milestones (docs/SPEC.md).
+ * interpolation through the preset's start / loop region, forward (the end crossfaded into the beginning), ping-pong
+ * or once, then its filter and its envelope. The LFO and the chorus come with their milestone (docs/SPEC.md).
  *
  * Main loop -> ISR: the volatile fields of snd, and the parameters in cur (single values, read once a block). */
 #define NVOICE 8u
 #define KEY0 53                                  /* note key 0 is F3 */
 #define KEY_VEL 100u
-#define GAIN 32767
-#define RAMP 128                                 /* gain per sample: 256 samples, ~6 ms, from silence to full */
+#define ENV_MAX ((1u << 24) - 1u)
+#define FADE_LOG2 10u                            /* the longest loop crossfade: 1024 samples, 46 ms at the root */
+_Static_assert(CTL == 32, "voice_render's gain steps assume 32 frames");
 #define LOOP_MIN 256u                            /* samples: longer than one step at INC_MAX */
 #define INC_MAX (16u << 16)
 enum { SRC_KEY, SRC_MIDI };
@@ -21,7 +21,10 @@ typedef struct {
     uint32_t age, start, end;                    /* the region played, in samples */
     int32_t pos;                                 /* whole samples, the fraction in frac (Q16) */
     uint32_t frac, inc;                          /* inc: samples per output frame, Q16 */
-    int32_t gain, last;                          /* 0 .. GAIN; the last output (for the declick) */
+    uint32_t fade, env;                          /* the crossfade's length (a power of two, 0: none); 0 .. ENV_MAX */
+    int32_t gain, last, ic1, ic2;                /* env squared, Q15; the last output (for the declick); the filter */
+    int32_t in, step;                            /* the filter's last input; a jump in it, fading (before the filter) */
+    uint8_t fsh, peak, jump;                     /* 15 - log2(fade); the attack is over; the place jumped: declick */
 } voice_t;
 
 static struct {
@@ -29,6 +32,9 @@ static struct {
     uint32_t keys, age;
     uint8_t keynote[27];                         /* the note each held key plays (the octave may change under it) */
     uint8_t hold_was;
+    uint32_t att, dec, rel, sus;                 /* the envelope, per block (env_set) */
+    int32_t cut, a1, a2, a3, fin;                /* the filter (filter_set) */
+    uint8_t cut_set;
     int32_t level, declick;                      /* the smoothed output level (Q15); a stolen voice's step, fading */
     volatile uint8_t hold, stop_req, off_req;    /* HOLD on; silence now; release everything */
     volatile uint8_t keys_off;                   /* the keys select steps: new presses play nothing */
@@ -72,9 +78,20 @@ static void voice_region(voice_t *v)             /* the preset's start and loop,
         n = LOOP_MIN;
     if (start + n > len)
         start = len - n;
+    if (v->start == start && v->end == start + n && v->mode == (uint8_t)cur.v[V_MODE])
+        return;
     v->start = start;
     v->end = start + n;
     v->mode = (uint8_t)cur.v[V_MODE];
+    v->fade = 0;
+    if (v->mode == MODE_FORWARD && !(SMP[v->smp].seamless && n == len)) {     /* a quarter of the loop at most */
+        uint32_t l = FADE_LOG2;
+        while ((4u << l) > n)
+            l--;
+        v->fade = 1u << l;
+        v->fsh = (uint8_t)(15u - l);
+    }
+    v->jump = 1;                                 /* the voice may land in the middle of a fade */
 }
 
 static void voice_gate(voice_t *v) { v->gate = v->down | v->latched; }
@@ -116,6 +133,7 @@ static __attribute__((noinline)) void note_on(uint32_t note, uint32_t vel, uint3
     v->smp = cur_smp;
     v->age = ++snd.age;
     voice_region(v);
+    v->jump = 0;
     v->pos = (int32_t)v->start;
     snd.newest = (uint8_t)(v - snd.v);
 }
@@ -197,25 +215,99 @@ static __attribute__((noinline)) void snd_requests(void)
     }
 }
 
+/* The filter: a two-pole low-pass (a state-variable filter, trapezoidal: stable at every setting), one per voice, its
+ * coefficients shared and made once a block. Signals carry 8 bits below Q15 in it; coefficients are Q31. */
+static __attribute__((noinline)) void filter_set(void)
+{
+    uint32_t want = (uint32_t)cur.v[V_CUTOFF] * 256u, res = (uint32_t)cur.v[V_RESO], i, g, k, d, a1, a2;
+    snd.cut = snd.cut_set ? snd.cut + ((int32_t)want - snd.cut) / 8 : (int32_t)want;     /* glides: no steps */
+    snd.cut_set = 1;
+    i = (uint32_t)snd.cut >> 8;
+    g = FILTER_G[i] + ((FILTER_G[i + 1u] - FILTER_G[i]) * ((uint32_t)snd.cut & 255u) >> 8);   /* Q16, to 5.3 */
+    k = 92682u - res * 828u;                     /* damping, Q16: 1.41 (flat) .. 0.15 (a 16 dB peak) */
+    d = 65536u + (uint32_t)((uint64_t)g * (g + k) >> 16);
+    a1 = 0xFFFFFFFFu / d;                        /* 1 / (1 + g (g + k)), Q16 */
+    a2 = (uint32_t)((uint64_t)g * a1 >> 1);      /* g a1, Q31 */
+    snd.a1 = (int32_t)(a1 << 15);
+    snd.a2 = (int32_t)a2;
+    snd.a3 = (int32_t)((uint64_t)g * a2 >> 16);  /* g g a1, Q31 */
+    snd.fin = 256 - (int32_t)(res * 3u / 2u);    /* the peak's level taken back at the input */
+}
+
+static uint32_t env_step(uint32_t ms) { return ENV_MAX / (ms * (FS / 100u) / (10u * CTL) + 1u); }   /* a block, full scale in ms */
+
+static __attribute__((noinline)) void env_set(void)              /* the envelope's rates, once a block for all voices */
+{
+    snd.att = env_step(exp8(2, (uint32_t)cur.v[V_ATT]));
+    snd.dec = env_step(exp8(2, (uint32_t)cur.v[V_DEC]));
+    snd.rel = env_step(exp8(5, (uint32_t)cur.v[V_REL]));
+    snd.sus = ENV_MAX / 100u * (uint32_t)cur.v[V_SUS];
+}
+
+/* one block of the envelope: linear in v->env, squared for the ear by the caller. A time is the way over the full
+ * range: a decay to 50 % takes half of DECAY */
+static void env_tick(voice_t *v)
+{
+    uint32_t e = v->env;
+    if (!v->gate)
+        e = e > snd.rel ? e - snd.rel : 0u;
+    else if (!v->peak) {
+        e += snd.att;
+        if (e >= ENV_MAX) {
+            e = ENV_MAX;
+            v->peak = 1;
+        }
+    } else if (e > snd.sus)
+        e = e - snd.sus > snd.dec ? e - snd.dec : snd.sus;
+    else
+        e = snd.sus - e > snd.dec ? e + snd.dec : snd.sus;       /* (SUSTAIN turned up under the note) */
+    v->env = e;
+}
+
+#define MULQ31(a, b) ((int32_t)((int64_t)(a) * (b) >> 31))
+
 /* (noinline: the hot loop, watched by name in tests/target_budget.txt) */
 static __attribute__((noinline)) void voice_render(voice_t *v, int32_t *mix, uint32_t n)
 {
     const int8_t *d = SMP[v->smp].d;
-    int32_t pos = v->pos, start = (int32_t)v->start, end = (int32_t)v->end, gain = v->gain, out = 0;
-    int32_t target = v->gate ? GAIN : 0, vel = v->vel * 86;      /* 127 -> a third of full scale */
+    int32_t pos = v->pos, start = (int32_t)v->start, end = (int32_t)v->end, out = 0, ic1 = v->ic1, ic2 = v->ic2;
+    int32_t vel = v->vel * 86, g0 = v->gain, gain, dg, fade = end - (int32_t)v->fade, fsh = v->fsh;   /* vel 127: a third */
+    int32_t a1 = snd.a1, a2 = snd.a2, a3 = snd.a3, fin = snd.fin, jump = v->jump, step = v->step, in = v->in, e;
     uint32_t frac = v->frac, inc = v->inc, i;
+    v->jump = 0;
     if (pos >= end || pos < 0) {                 /* the region moved away from under it */
         pos = start;
         v->back = 0;
+        jump = 1;
     }
+    env_tick(v);
+    e = (int32_t)(v->env >> 9);                  /* Q15 */
+    v->gain = e * e >> 15;
+    dg = v->gain - g0;                           /* a block's change, in 32 steps: gain carries 5 more bits */
+    gain = g0 * (int32_t)CTL;
     for (i = 0; i < n; i++) {
-        int32_t nx = pos + 1 < end ? pos + 1 : v->mode == MODE_FORWARD ? start : pos, a = d[pos];
-        if (gain < target)
-            gain = gain + RAMP > target ? target : gain + RAMP;
-        else if (gain > target)
-            gain = gain - RAMP < target ? target : gain - RAMP;
-        out = a * 256 + ((d[nx] - a) * (int32_t)(frac >> 1) >> 7);
-        out = out * (gain * vel >> 15) / 32768;                  /* (rounds to zero: no DC left) */
+        int32_t nx = pos + 1 < end ? pos + 1 : pos, a = d[pos], s, x, v1, v2;
+        if (v->mode == MODE_FORWARD && nx == pos && !v->fade)
+            nx = start;
+        s = a * 256 + ((d[nx] - a) * (int32_t)(frac >> 1) >> 7);
+        if (pos >= fade) {                       /* the loop's end over its beginning */
+            int32_t h = pos - fade, w = h << fsh, b = d[start + h];
+            b = b * 256 + ((d[start + h + 1] - b) * (int32_t)(frac >> 1) >> 7);
+            s += (b - s) * w >> 15;
+        }
+        if (jump) {                              /* go on from the last input, over ~1.5 ms to the new place's */
+            step = in - s;
+            jump = 0;
+        }
+        in = s + step;
+        step -= step >> 6;
+        x = in * fin - ic2;
+        v1 = MULQ31(a1, ic1) + MULQ31(a2, x);
+        v2 = ic2 + MULQ31(a2, ic1) + MULQ31(a3, x);
+        ic1 = 2 * v1 - ic1;
+        ic2 = 2 * v2 - ic2;
+        gain += dg;
+        out = (v2 >> 8) * ((gain >> 5) * vel >> 15) / 32768;     /* (rounds to zero: no DC left) */
         mix[i] += out;
         if (!v->back) {
             frac += inc;
@@ -223,7 +315,7 @@ static __attribute__((noinline)) void voice_render(voice_t *v, int32_t *mix, uin
             frac &= 0xFFFFu;
             if (pos >= end) {
                 if (v->mode == MODE_FORWARD)
-                    pos -= end - start;
+                    pos -= fade - start;         /* (past what was faded in already) */
                 else if (v->mode == MODE_PINGPONG) {
                     v->back = 1;
                     pos = 2 * end - 1 - pos;
@@ -248,9 +340,12 @@ static __attribute__((noinline)) void voice_render(voice_t *v, int32_t *mix, uin
     }
     v->pos = pos;
     v->frac = frac;
-    v->gain = gain;
+    v->ic1 = ic1;
+    v->ic2 = ic2;
     v->last = out;
-    if (!gain && !target)
+    v->in = in;
+    v->step = step;
+    if (!v->env && !v->gate)
         v->on = 0;
 }
 
@@ -266,6 +361,8 @@ static void app_audio(int32_t *out, uint32_t n)
     if (snd.off_req | snd.stop_req | (snd.hold ^ snd.hold_was))
         snd_requests();
     seq_tick(n);
+    filter_set();
+    env_set();
     for (i = 0; i < n; i++)
         mix[i] = 0;
     for (k = 0; k < NVOICE; k++) {
@@ -286,7 +383,7 @@ static void app_audio(int32_t *out, uint32_t n)
     level = snd.level;
     for (i = 0; i < n; i++) {
         int32_t s = mix[i] + snd.declick;
-        snd.declick -= snd.declick / 32 + (snd.declick > 0) - (snd.declick < 0);     /* reaches 0 exactly */
+        snd.declick -= snd.declick / 64 + (snd.declick > 0) - (snd.declick < 0);     /* ~1.5 ms; reaches 0 */
         level += step;
         s = s > 65535 ? 65535 : s < -65535 ? -65535 : s;
         s = s * (level >> 1) / 16384;

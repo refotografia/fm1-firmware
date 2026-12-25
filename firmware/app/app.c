@@ -12,6 +12,7 @@
 #define APP_ID 0x3876C6BFu       /* this app's records in the store (store.c): every app its own */
 
 #include "samples.h"
+#include "tables.h"
 #include "data.c"
 #include "seq.c"
 #include "sound.c"

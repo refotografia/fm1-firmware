@@ -64,14 +64,15 @@ The name DERIVA and the version for about a second.
 
 - 8 voices, shared by keys, MIDI and the sequencer. When all are busy the oldest released voice is taken first, then the
   oldest one.
-- Voice: a sample player with linear interpolation, start and loop points, a short crossfade at the loop, a low-pass
-  filter with resonance, an ADSR envelope. One LFO per preset, shared by all voices.
+- Voice: a sample player with linear interpolation, start and loop points, a crossfade at the loop (up to a quarter of it,
+  46 ms at most; none for a sample marked seamless and played whole), a 12 dB low-pass filter with resonance (60 Hz..19 kHz,
+  up to a 16 dB peak), an ADSR envelope (squared; its times are for the way over the full range). One LFO per preset, shared by all voices.
 - Samples: mono, 22 050 Hz, 8 bits, in flash. Planned limit 440 KB, about 20 s in all, shared by up to 24 samples (0.8 s each on average). 4-bit ADPCM would
   roughly double the time but makes free start points and ping-pong loops harder: only if the space is needed.
 - `assets/samples/*.wav` are converted at build time (`tools/gen_samples.py`): mixed to mono, resampled, normalised,
   dithered; ids, names and root notes from `samples.json` beside them. A file already in that format goes in untouched. The
   build fails when the limit is exceeded.
-- In so far: the author's first ten recordings, HD01..HD10 (0.04..0.59 s, 2.7 s together, root C4 until told otherwise),
+- In so far: the author's first ten recordings, HD01..HD10 (0.04..0.59 s, 2.7 s together, all at root C4),
   after four generated placeholder textures (HUM, NOISE, WIND, BELLS: 5 s), which go when enough recordings are there.
 - Ranges: attack and decay 2 ms..10 s, release 5 ms..20 s, LFO 0.02..10 Hz, tune +-24 semitones, fine +-50 cents.
 - Effect: stereo chorus on the mix (delay lines in the pool). No other effects.
@@ -103,9 +104,9 @@ The name DERIVA and the version for about a second.
 
 ## Open questions
 
-- The remaining recordings and all root notes. HD01..HD10 are short and percussive: ONE SHOT suits them, looped they pulse. Good material: steady enough to loop; with all 24 in use about 0.8 s each on average, fewer samples can be longer.
-- The licence of the recordings (`assets/samples/`), which are published in this repository and inside every firmware built
-  from it: the author has to name it (LICENSING.md).
+- The remaining recordings. HD01..HD10 are short and percussive: ONE SHOT suits them, looped they pulse. Good material: steady enough to loop; with all 24 in use about 0.8 s each on average, fewer samples can be longer.
+- The author wants CC BY-NC 4.0 for the recordings (`assets/samples/`). GPL-3.0 allows no non-commercial condition on what is
+  built into the firmware: to settle before a firmware package is given to anyone (LICENSING.md).
 - The real audio load of 8 filtered voices: only a unit can show it.
 
 ## Out of scope for v1
@@ -118,7 +119,7 @@ samples in one preset.
 1. Done: the skeleton. All pages and controls, presets and settings stored, tests and emulator; ahead of plan, 8 voices
    with start, loop, three loop modes, tuning and HOLD, step entry, WAV conversion and the first ten recordings. What is
    shown but not heard yet says SOON.
-2. Envelope and filter; the crossfade at the loop (until then a shortened loop can click).
+2. Done: envelope and filter; the crossfade at the loop.
 3. The remaining recordings; the placeholders out.
 4. Chorus and LFO; scales.
 5. The sequencer.
