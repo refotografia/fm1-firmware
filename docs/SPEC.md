@@ -72,7 +72,7 @@ The name DERIVA and the version for about a second.
 - `assets/samples/*.wav` are converted at build time (`tools/gen_samples.py`): mixed to mono, resampled, normalised,
   dithered; ids, names and root notes from `samples.json` beside them. A file already in that format goes in untouched. The
   build fails when the limit is exceeded.
-- In so far: the author's first ten recordings, HD01..HD10 (0.04..0.59 s, 2.7 s together, all at root C4),
+- In so far: the author's first ten recordings, HD01..HD10 (0.04..0.59 s, 2.7 s together, all at root C4, CC BY-SA 4.0),
   after four generated placeholder textures (HUM, NOISE, WIND, BELLS: 5 s), which go when enough recordings are there.
 - Ranges: attack and decay 2 ms..10 s, release 5 ms..20 s, LFO 0.02..10 Hz, tune +-24 semitones, fine +-50 cents.
 - Effect: stereo chorus on the mix (delay lines in the pool). No other effects.
@@ -105,8 +105,6 @@ The name DERIVA and the version for about a second.
 ## Open questions
 
 - The remaining recordings. HD01..HD10 are short and percussive: ONE SHOT suits them, looped they pulse. Good material: steady enough to loop; with all 24 in use about 0.8 s each on average, fewer samples can be longer.
-- The author wants CC BY-NC 4.0 for the recordings (`assets/samples/`). GPL-3.0 allows no non-commercial condition on what is
-  built into the firmware: to settle before a firmware package is given to anyone (LICENSING.md).
 - The real audio load of 8 filtered voices: only a unit can show it.
 
 ## Out of scope for v1

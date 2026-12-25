@@ -52,7 +52,7 @@ recover. So the working order is always **host tests → browser emulator → ca
 
 GPL-3.0-only, as Felucca. Copyright (C) 2026 Guilherme Maranhão; the platform: Leo Kuroshita (Hügelton Instruments) and
 the M-Vave-OP1 contributors. Keep the licence headers, credit Felucca (and M-Vave-OP1) wherever you publish, and give
-your users the source. Details and third-party parts: [LICENSING.md](LICENSING.md).
+your users the source. The recordings in `assets/samples/`: Guilherme Maranhão, CC BY-SA 4.0. Details and third-party parts: [LICENSING.md](LICENSING.md).
 
 M-VAVE and FM-1 are trademarks of their respective owners. This firmware is not affiliated with or endorsed by them,
 nor by Hügelton Instruments.
