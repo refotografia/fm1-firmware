@@ -66,7 +66,7 @@ The name DERIVA and the version for about a second.
   oldest one.
 - Voice: a sample player with linear interpolation, start and loop points, a short crossfade at the loop, a low-pass
   filter with resonance, an ADSR envelope. One LFO per preset, shared by all voices.
-- Samples: mono, 22 050 Hz, 8 bits, in flash. Planned limit 440 KB, about 20 s in all, up to 16 samples. 4-bit ADPCM would
+- Samples: mono, 22 050 Hz, 8 bits, in flash. Planned limit 440 KB, about 20 s in all, shared by up to 24 samples (0.8 s each on average). 4-bit ADPCM would
   roughly double the time but makes free start points and ping-pong loops harder: only if the space is needed.
 - `assets/samples/*.wav` are converted at build time (`tools/gen_samples.py`): mixed to mono, resampled, normalised,
   dithered; names and root notes from a small table beside them. The build fails when the limit is exceeded.
@@ -101,7 +101,7 @@ The name DERIVA and the version for about a second.
 
 ## Open questions
 
-- Which recordings, how long, their root notes. Good material: 1..3 s each, steady enough to loop.
+- Which recordings, how long, their root notes. Good material: steady enough to loop; with all 24 in use about 0.8 s each on average, fewer samples can be longer.
 - The licence of the recordings, which are published in this repository and inside every firmware built from it. They must
   be the author's own or cleared for that; to be written in LICENSING.md when they arrive.
 - The real audio load of 8 filtered voices: only a unit can show it.
