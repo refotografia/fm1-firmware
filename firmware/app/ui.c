@@ -29,6 +29,7 @@ static struct {
     uint8_t page, back, slot, slot_used, splash;
     int8_t result;                               /* SAVE: 1 stored, -1 failed, 0 not pressed yet */
     uint32_t t0, sig[4];
+    uint32_t load_ms, load;                      /* GLOBAL: the audio's load %, voices << 8, shed << 16 */
 } ui;
 
 static uint32_t sig_add(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
@@ -193,9 +194,38 @@ static void draw_save(void)
                ui.result < 0 ? T_REC : T_TEXT, T_BG);
 }
 
+/* "LOAD 23%  VOICES 4", with "  CUT 2" once the load guard (sound.c) took voices away */
+static void load_text(char *b)
+{
+    char t[12];
+    b[0] = 0;
+    add(b, "LOAD ", 40);
+    fmt_int(t, (int32_t)(ui.load & 255u));
+    add(b, t, 40);
+    add(b, "%  VOICES ", 40);
+    fmt_int(t, (int32_t)(ui.load >> 8 & 255u));
+    add(b, t, 40);
+    if (ui.load >> 16) {
+        add(b, "  CUT ", 40);
+        fmt_int(t, (int32_t)(ui.load >> 16));
+        add(b, t, 40);
+    }
+}
+
+static void load_read(void)                      /* twice a second */
+{
+    uint32_t i, n = 0, l = audio_cpu_q8 * 100u / 256u;
+    if (ui.load && fm1_ms - ui.load_ms < 500u)
+        return;
+    ui.load_ms = fm1_ms;
+    for (i = 0; i < NVOICE; i++)
+        n += snd.v[i].on;
+    ui.load = (l > 255u ? 255u : l) | n << 8 | (uint32_t)snd.shed << 16;
+}
+
 static void draw_mid(void)
 {
-    char a[12], b[12];
+    char a[12], b[12], c[40];
     cv_begin(240, MID_H, T_BG);
     cv_text(6, 0, &AF_S, PAGE[ui.page].name, T_MID);
     switch (ui.page) {
@@ -216,7 +246,9 @@ static void draw_mid(void)
         param_text(a, &GLOBAL[G_CHANNEL], set.g[G_CHANNEL]);
         cv_text_in(0, 36, 240, &AF_L, a, T_THEME, T_BG);
         cv_text_in(0, 76, 240, &AF_S, UI_PALETTES[set.g[G_PALETTE]].name, T_TEXT, T_BG);
-        cv_text_in(0, 98, 240, &AF_S, APP_NAME " " APP_VERSION, T_MID, T_BG);
+        load_text(c);
+        cv_text_in(0, 96, 240, &AF_S, c, ui.load >> 16 ? T_REC : T_MID, T_BG);
+        cv_text_r(234, 0, &AF_S, APP_NAME " " APP_VERSION, T_MID, T_BG);
         break;
     case PG_SEQ: draw_steps(); break;
     case PG_SAVE: draw_save(); break;
@@ -292,6 +324,10 @@ static void ui_draw(void)
     s[1] = sig_mem(sig_mem(h, cur.v, sizeof cur.v), set.g, sizeof set.g);
     s[3] = s[1] = sig_add(s[1], (uint32_t)(ui.result + 1)) | 1u;
     s[1] = sig_add(sig_add(s[1], cur_smp), ui.slot | (uint32_t)ui.slot_used << 8);
+    if (ui.page == PG_GLO) {
+        load_read();
+        s[1] = sig_add(s[1], ui.load);
+    }
     if (ui.page == PG_SEQ)
         s[1] = sig_add(sig_mem(s[1], cur.step, sizeof cur.step), rec.cursor | (uint32_t)rec.on << 8 | (seq.run ? seq.step + 1u : 0u) << 16);
     s[1] |= 1u;

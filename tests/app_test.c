@@ -977,6 +977,44 @@ static void sequencer(void)
     shot("seq_notes");
 }
 
+static void load(void)                                  /* more work than the chip can do (sound.c load_guard) */
+{
+    uint32_t i, n;
+    int32_t st, m = 0;
+    fresh();
+    snappy();
+    for (i = 0; i < 8u; i++)
+        host_midi(0x90, 48 + (int)i, 100);
+    host_render(buf, 8192);
+    st = max_step(buf, 8192);
+    audio_cpu_q8 = 215;                                 /* 84 % */
+    host_render(buf, 32768);
+    check("load at 84 %: every voice stays", gates() == 8u && snd.shed == 0u);
+    audio_cpu_q8 = 225;                                 /* 88 % */
+    for (i = 0; i < 16u; i++) {
+        int32_t s;
+        host_render(buf, 256);                          /* 5.8 ms */
+        s = max_step(buf, 256);
+        m = s > m ? s : m;
+    }
+    check("load at 88 %: voices go one by one, no click", gates() == 6u && snd.shed == 2u && m < st * 2);
+    for (i = n = 0; i < NVOICE; i++)
+        n |= snd.v[i].on ? 1u << (snd.v[i].note - 48u) : 0u;
+    check("... the oldest first", n == 0xFCu);
+    press(B_GLO);
+    fm1_ms += 600u;
+    host_frame();
+    check("GLOBAL shows load, voices and cuts", (ui.load & 255u) == 87u && (ui.load >> 8 & 255u) == 6u && ui.load >> 16 == 2u);
+    shot("glo_load");
+    host_render(buf, 32768);
+    check("... down to none if it must: silence, no crash", gates() == 0u && snd.shed == 8u);
+    audio_cpu_q8 = 40;
+    host_midi(0x90, 60, 100);
+    host_render(buf, 8192);
+    check("the load gone: notes play again", gates() == 1u && snd.shed == 8u);
+    audio_cpu_q8 = 0;
+}
+
 static void sound(void)
 {
     double f;
@@ -1167,6 +1205,7 @@ int main(void)
     chorus_test();
     scales();
     sequencer();
+    load();
     puts(failed ? "APP TEST FAILED" : "app test passed");
     return failed ? 1 : 0;
 }

@@ -37,6 +37,8 @@ static struct {
     uint32_t att, dec, rel, sus;                 /* the envelope, per block (env_set) */
     int32_t cut, a1, a2, a3, fin;                /* the filter (filter_set) */
     uint8_t cut_set, cho_set;
+    uint8_t shed_in;                             /* blocks until the next voice may be shed */
+    volatile uint16_t shed;                      /* ISR -> screen: voices shed since power-on */
     uint32_t lfo_ph, lfo_rnd, cho_ph, cho_w;     /* phases, a period 2^32; the random generator; the line's write place */
     int32_t lfo_a, lfo_b;                        /* RANDOM: from one value to the next */
     int32_t lfo;                                 /* this block's LFO times DEPTH, Q15 */
@@ -143,9 +145,43 @@ static void voice_region(voice_t *v)             /* the preset's start and loop,
 
 static void voice_gate(voice_t *v) { v->gate = v->down | v->latched; }
 
-static __attribute__((noinline)) void note_on(uint32_t note, uint32_t vel, uint32_t src)
+/* the voice to give up: a free one, else the oldest released, else the oldest */
+static voice_t *voice_oldest(int free)
 {
     voice_t *v = 0, *o;
+    uint32_t i;
+    for (i = 0; i < NVOICE; i++) {
+        o = &snd.v[i];
+        if (!o->on) {
+            if (free)
+                return o;
+            continue;
+        }
+        if (!v || o->gate < v->gate || (o->gate == v->gate && snd.age - o->age > snd.age - v->age))
+            v = o;
+    }
+    return v;
+}
+
+/* Too much work for the chip starves the main loop: the panel, and the way a new firmware gets in. So above LOAD_MAX
+ * (of 256; audio.c averages the load over ~93 ms) a voice goes every ~46 ms until it fits. */
+#define LOAD_MAX 218u                            /* 85 % */
+static __attribute__((noinline)) void load_guard(void)   /* once a block */
+{
+    voice_t *v;
+    if (snd.shed_in)
+        snd.shed_in--;
+    else if (audio_cpu_q8 > LOAD_MAX && (v = voice_oldest(0)) != 0) {
+        snd.declick += v->last;
+        v->on = v->gate = 0;
+        snd.shed_in = 64;
+        snd.shed++;
+    }
+}
+
+static __attribute__((noinline)) void note_on(uint32_t note, uint32_t vel, uint32_t src)
+{
+    voice_t *v, *o;
     uint32_t i;
     for (i = 0; i < NVOICE; i++) {               /* the same note again */
         o = &snd.v[i];
@@ -164,15 +200,7 @@ static __attribute__((noinline)) void note_on(uint32_t note, uint32_t vel, uint3
             voice_gate(o);
         }
     }
-    for (i = 0; i < NVOICE; i++) {               /* a free voice, else the oldest released, else the oldest */
-        o = &snd.v[i];
-        if (!o->on) {
-            v = o;
-            break;
-        }
-        if (!v || o->gate < v->gate || (o->gate == v->gate && snd.age - o->age > snd.age - v->age))
-            v = o;
-    }
+    v = voice_oldest(1);
     if (v->on)
         snd.declick += v->last;
     memset(v, 0, sizeof *v);
@@ -479,6 +507,7 @@ static void app_audio(int32_t *out, uint32_t n)
     if (snd.off_req | snd.stop_req | (snd.hold ^ snd.hold_was))
         snd_requests();
     seq_tick(n);
+    load_guard();
     lfo_tick();
     filter_set();
     env_set();

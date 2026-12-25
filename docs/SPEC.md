@@ -48,7 +48,7 @@ A thin line shows the play position of the newest voice (a few updates a second:
 
 ### FX, ENV, LFO, EDIT, SCL, GLO
 A drawing of what the page shapes in place of the waveform: the envelope's curve, the LFO's shape, the filter's curve,
-the scale's notes. FX and GLO show larger values.
+the scale's notes. FX and GLO show larger values; GLO also the audio load and the version.
 
 ### SEQ
 Two rows of 8 step cells: empty, note, tie; the cursor framed, the playing step lit. Under them the notes of the
@@ -81,8 +81,8 @@ The name DERIVA and the version for about a second.
 - Effect: stereo chorus on the mix, two taps swept against each other around 12 ms; at most half wet; the sweep narrows
   at high rates so the detuning stays below 3 %. No other effects.
 - Scale: the keys (and step entry) give the scale note at or just below the key; MIDI notes play as sent.
-- Fixed point only; the load on the unit should stay well below 85 % with 8 voices. If it does not, voices are reduced
-  before features.
+- Fixed point only; the load on the unit should stay well below 85 % with 8 voices. Above 85 % the oldest voice is cut,
+  one every ~46 ms, so the panel and the USB update stay alive; GLO shows the load, the voices and how many were cut.
 
 ## Timing and sequencing
 
