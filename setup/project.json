@@ -1,0 +1,11 @@
+{
+  "name": "DERIVA",
+  "title": "Deriva",
+  "description": "An eight-voice texture and drone sampler with chorus and a 16-step sequencer.",
+  "kind": "sampler",
+  "version": "0.1",
+  "authors": "Guilherme Maranhão",
+  "year": 2026,
+  "features": {"trs_midi": true, "ci": true, "graphify": true},
+  "confirmed": false
+}

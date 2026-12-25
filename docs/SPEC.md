@@ -1,0 +1,122 @@
+# DERIVA: specification
+
+## What it is
+
+DERIVA is a texture and drone sampler for the M-VAVE FM-1. It plays short recordings built into the firmware as
+pitched, looping sounds, up to 8 at once. Notes can be latched to build layers of drone, shaped with a filter, an
+envelope, an LFO and a stereo chorus. A 16-step sequencer, stored with each preset, plays chords under the hands.
+The recordings are the author's own WAV files. The FM-1 has no audio input: DERIVA plays samples, it does not record.
+
+## Controls
+
+| Control | What it does |
+| --- | --- |
+| 27 keys (F3..G5) | Play the current sample, pitched. With REC on: enter notes into the current step. On the SEQ page with REC off: the 16 white keys select steps 1..16 |
+| OCT- / OCT+ | Octave down / up, -3..+3. Both held 5 s is the platform's recovery gesture and stays so |
+| ARP | HOLD on / off (the FM-1 has no key printed HOLD). On: released notes go on sounding, pressing a latched key again releases it. Off: all latched notes release |
+| HOME | Texture page; from any page |
+| FX, ENV, LFO, EDIT, SCL, GLO | Their pages; pressed again: back to HOME |
+| SEQ | Sequencer page; pressed again: back to HOME |
+| PLAY | Start / stop the sequence, on any page |
+| REC | Step entry on / off; opens the SEQ page |
+| SAVE | Once: asks which slot (PRESETS chooses, the current one is offered); again: stores the preset and settings. Any page button cancels |
+| SELECT | Choose the sample; on the SEQ page: move the step cursor |
+| ALGORITHM | Loop mode: FORWARD, PING-PONG, ONE SHOT; on the SEQ page: step type NOTE, TIE, REST |
+| PRESETS | Load preset 1..32 |
+| KNOB 1..4 | The four values of the current page |
+| MASTER | Output level |
+
+| Page | KNOB 1 | KNOB 2 | KNOB 3 | KNOB 4 |
+| --- | --- | --- | --- | --- |
+| HOME | Start | Loop length | Filter cutoff | Chorus amount |
+| FX | Chorus rate | Chorus depth | Chorus amount | Stereo width |
+| ENV | Attack | Decay | Sustain | Release |
+| LFO | Rate | Depth | Shape: sine, triangle, random | Target: start, filter, pitch, level |
+| EDIT | Tune, semitones | Fine tune | Filter resonance | Preset level |
+| SCL | Scale: chromatic, major, minor, pentatonic, whole tone | Root | - | - |
+| GLO | MIDI channel: all, 1..16 | Palette | LED brightness | - |
+| SEQ | Tempo | Gate | Swing | Length, 1..16 steps |
+
+## Screens
+
+Dark ground, one accent colour, all from theme tokens. Common to every page: the preset number and the sample name on
+top, HOLD / PLAY / REC marks beside them, the page's four knob names and values at the bottom.
+
+### HOME
+The waveform of the current sample across the middle, the loop region bright and the rest dim, start and end marked.
+A thin line shows the play position of the newest voice (a few updates a second: a full redraw costs ~75 ms).
+
+### FX, ENV, LFO, EDIT, SCL, GLO
+A drawing of what the page shapes in place of the waveform: the envelope's curve, the LFO's shape, the filter's curve,
+the scale's notes. FX and GLO show larger values.
+
+### SEQ
+Two rows of 8 step cells: empty, note, tie; the cursor framed, the playing step lit. Under them the notes of the
+cursor's step by name.
+
+### SAVE
+The target slot, whether it is used, and the result: SAVED or SAVE FAILED.
+
+### Start
+The name DERIVA and the version for about a second.
+
+## Sound
+
+- 8 voices, shared by keys, MIDI and the sequencer. When all are busy the oldest released voice is taken first, then the
+  oldest one.
+- Voice: a sample player with linear interpolation, start and loop points, a short crossfade at the loop, a low-pass
+  filter with resonance, an ADSR envelope. One LFO per preset, shared by all voices.
+- Samples: mono, 22 050 Hz, 8 bits, in flash. Planned limit 440 KB, about 20 s in all, up to 16 samples. 4-bit ADPCM would
+  roughly double the time but makes free start points and ping-pong loops harder: only if the space is needed.
+- `assets/samples/*.wav` are converted at build time (`tools/gen_samples.py`): mixed to mono, resampled, normalised,
+  dithered; names and root notes from a small table beside them. The build fails when the limit is exceeded.
+- Until the author's recordings arrive, generated placeholder textures stand in: noise, wind, hum, bell cloud.
+- Ranges: attack and decay 2 ms..10 s, release 5 ms..20 s, LFO 0.02..10 Hz, tune +-24 semitones, fine +-50 cents.
+- Effect: stereo chorus on the mix (delay lines in the pool). No other effects.
+- Fixed point only; the load on the unit should stay well below 85 % with 8 voices. If it does not, voices are reduced
+  before features.
+
+## Timing and sequencing
+
+- One pattern per preset: 1..16 steps (sixteenths), each NOTE with up to 4 notes, TIE or REST. TIE keeps the step before
+  sounding, for long drones.
+- Tempo 30..240 BPM, gate 5..100 %, swing 50..75 %. The clock counts samples in the audio ISR.
+- Step entry: with REC on, play a note or chord; letting go of all keys stores it and moves to the next step.
+- Notes played live sound on top of the sequence.
+- No external clock.
+
+## What is stored
+
+- 32 presets, one store record each (slots 0..31): sample, loop mode, every page value but GLO's, the pattern, the tempo.
+- Settings (slot 32): GLO values, the last preset. Slots 33..35 stay free.
+- Written only on SAVE, with the sound faded out for about 50 ms. Unsaved edits are lost at power-off and when another
+  preset is loaded; a mark beside the preset number shows unsaved edits.
+- Sample identities are stable ids, never reused. A preset whose sample is missing loads the first one and says so.
+- Empty slots load a default preset.
+
+## MIDI
+
+- In: notes with velocity over USB and TRS; the channel from GLO. The FM-1's own keys have a fixed velocity.
+- Out: none.
+
+## Open questions
+
+- Which recordings, how long, their root notes. Good material: 1..3 s each, steady enough to loop.
+- The licence of the recordings, which are published in this repository and inside every firmware built from it. They must
+  be the author's own or cleared for that; to be written in LICENSING.md when they arrive.
+- The real audio load of 8 filtered voices: only a unit can show it.
+
+## Out of scope for v1
+
+Recording, sample upload over USB, MIDI CCs, MIDI clock, MIDI out, arpeggiator, delay, reverb, distortion, songs, several
+samples in one preset.
+
+## Milestones
+
+1. Skeleton: all pages, every control with a visible effect, one voice with a placeholder sample, presets and
+   settings stored, tests and emulator.
+2. 8 voices with loops, envelope and filter; HOLD.
+3. WAV conversion; the author's recordings.
+4. Chorus and LFO; scales.
+5. The sequencer.
+6. Polish, load and memory measurements, first install with recovery hardware at hand.
