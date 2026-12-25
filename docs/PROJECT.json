@@ -6,6 +6,11 @@
   "version": "0.1",
   "authors": "Guilherme Maranhão",
   "year": 2026,
-  "features": {"trs_midi": true, "ci": true, "graphify": true},
-  "confirmed": false
+  "app_id": "0x3876C6BF",
+  "features": {
+    "trs_midi": true,
+    "ci": true,
+    "graphify": true
+  },
+  "made": "2026-12-25"
 }
