@@ -34,7 +34,7 @@ The recordings are the author's own WAV files. The FM-1 has no audio input: DERI
 | LFO | Rate | Depth | Shape: sine, triangle, random | Target: start, filter, pitch, level |
 | EDIT | Tune, semitones | Fine tune | Filter resonance | Preset level |
 | SCL | Scale: chromatic, major, minor, pentatonic, whole tone | Root | - | - |
-| GLO | MIDI channel: all, 1..16 | Palette | LED brightness | - |
+| GLO | MIDI channel: all, 1..16 | Palette | LEDs on / off | - |
 | SEQ | Tempo | Gate | Swing | Length, 1..16 steps |
 
 ## Screens
@@ -69,8 +69,10 @@ The name DERIVA and the version for about a second.
 - Samples: mono, 22 050 Hz, 8 bits, in flash. Planned limit 440 KB, about 20 s in all, shared by up to 24 samples (0.8 s each on average). 4-bit ADPCM would
   roughly double the time but makes free start points and ping-pong loops harder: only if the space is needed.
 - `assets/samples/*.wav` are converted at build time (`tools/gen_samples.py`): mixed to mono, resampled, normalised,
-  dithered; names and root notes from a small table beside them. The build fails when the limit is exceeded.
-- Until the author's recordings arrive, generated placeholder textures stand in: noise, wind, hum, bell cloud.
+  dithered; ids, names and root notes from `samples.json` beside them. A file already in that format goes in untouched. The
+  build fails when the limit is exceeded.
+- In so far: the author's first ten recordings, HD01..HD10 (0.04..0.59 s, 2.7 s together, root C4 until told otherwise),
+  after four generated placeholder textures (HUM, NOISE, WIND, BELLS: 5 s), which go when enough recordings are there.
 - Ranges: attack and decay 2 ms..10 s, release 5 ms..20 s, LFO 0.02..10 Hz, tune +-24 semitones, fine +-50 cents.
 - Effect: stereo chorus on the mix (delay lines in the pool). No other effects.
 - Fixed point only; the load on the unit should stay well below 85 % with 8 voices. If it does not, voices are reduced
@@ -101,9 +103,9 @@ The name DERIVA and the version for about a second.
 
 ## Open questions
 
-- Which recordings, how long, their root notes. Good material: steady enough to loop; with all 24 in use about 0.8 s each on average, fewer samples can be longer.
-- The licence of the recordings, which are published in this repository and inside every firmware built from it. They must
-  be the author's own or cleared for that; to be written in LICENSING.md when they arrive.
+- The remaining recordings and all root notes. HD01..HD10 are short and percussive: ONE SHOT suits them, looped they pulse. Good material: steady enough to loop; with all 24 in use about 0.8 s each on average, fewer samples can be longer.
+- The licence of the recordings (`assets/samples/`), which are published in this repository and inside every firmware built
+  from it: the author has to name it (LICENSING.md).
 - The real audio load of 8 filtered voices: only a unit can show it.
 
 ## Out of scope for v1
@@ -113,10 +115,11 @@ samples in one preset.
 
 ## Milestones
 
-1. Skeleton: all pages, every control with a visible effect, one voice with a placeholder sample, presets and
-   settings stored, tests and emulator.
-2. 8 voices with loops, envelope and filter; HOLD.
-3. WAV conversion; the author's recordings.
+1. Done: the skeleton. All pages and controls, presets and settings stored, tests and emulator; ahead of plan, 8 voices
+   with start, loop, three loop modes, tuning and HOLD, step entry, WAV conversion and the first ten recordings. What is
+   shown but not heard yet says SOON.
+2. Envelope and filter; the crossfade at the loop (until then a shortened loop can click).
+3. The remaining recordings; the placeholders out.
 4. Chorus and LFO; scales.
 5. The sequencer.
 6. Polish, load and memory measurements, first install with recovery hardware at hand.

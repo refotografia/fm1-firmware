@@ -11,14 +11,30 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const [url, out = 'build/emu_shots'] = process.argv.slice(2);
 const STEPS = [
-  ['shot', 'boot'],
-  ['knob', 'KNOB 1', 3],
-  ['knob', 'KNOB 4', -2],
-  ['shot', 'knobs'],
-  ['button', 'PLAY', 600],
+  ['wait', 1200],
+  ['shot', 'home'],
   ['key', 'z', 600],
-  ['wait', 300],
-  ['shot', 'after'],
+  ['knob', 'KNOB 1', 5],
+  ['knob', 'SELECT', 4],
+  ['knob', 'ALGORITHM', 2],
+  ['button', 'ARP', 200],
+  ['key', 'q', 400],
+  ['shot', 'hd01'],
+  ['button', 'ENV', 200],
+  ['button', 'LFO', 200],
+  ['button', 'FX', 200],
+  ['button', 'EDIT', 200],
+  ['button', 'SCL', 200],
+  ['button', 'GLO', 200],
+  ['button', 'REC', 200],
+  ['key', 'z', 300],
+  ['key', 'c', 300],
+  ['button', 'PLAY', 200],
+  ['wait', 500],
+  ['shot', 'rec'],
+  ['button', 'SAVE', 200],
+  ['button', 'SAVE', 200],
+  ['shot', 'saved'],
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

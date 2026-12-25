@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * Copyright (C) 2026 M-Vave-OP1 contributors */
-/* Host test of the app (firmware/app/) on the host platform (tests/host_platform.h): the start app's screen (drawn,
- * lazy, redrawn after the platform drew over it, the layout lint), its LEDs, its record in flash (SAVE, power-on,
- * another app's data, values out of range) and its sound (pitch of a key and of a MIDI note, note off, a lost MIDI
- * stream, app_audio_stop, no clicks). Screens in build/shots/. A template: when the app changes,
- * change these checks with it, and prove each new one can fail (break the code once, watch it go red).
+ * Copyright (C) 2026 M-Vave-OP1 contributors
+ * Copyright (C) 2026 Guilherme Maranhão */
+/* Host test of the app (firmware/app/) on the host platform (tests/host_platform.h): every screen (drawn, lazy, the
+ * layout lint at the widest values), the controls of docs/SPEC.md, step entry, the presets and settings in flash
+ * (SAVE, power-on, another app's data, damaged values, an unknown sample, no flash) and the sound (pitch, regions, loop
+ * modes, HOLD, eight voices and stealing, note offs, a lost MIDI stream, app_audio_stop, no clicks). Screens in
+ * build/shots/. Prove each new check can fail (break the code once, watch it go red).
  *   cc -O1 -Ibuild/gen -Ifirmware/src -Ifirmware/app -Itests -o build/host/app_test tests/app_test.c -lm
  *   build/host/app_test */
 #include "host_platform.h"
@@ -30,123 +31,295 @@ static uint32_t ink_rows(uint32_t y0, uint32_t y1)   /* rows in y0..y1 with anyt
     return n;
 }
 
+
+static void press(uint32_t b)                           /* a button down and up again */
+{
+    host_press(b, 1);
+    host_frame();
+    host_press(b, 0);
+    host_frame();
+}
+static void turn(uint32_t role, int32_t n)
+{
+    host_turn(role, n);
+    host_frame();
+}
+static void key(uint32_t k)                             /* a note key tapped, the ISR running */
+{
+    static int32_t b[2 * 1024];
+    fm1_in.notes = 1u << k;
+    host_render(b, 1024);
+    host_frame();
+    fm1_in.notes = 0;
+    host_render(b, 1024);
+    host_frame();
+}
+static void shot(const char *name)
+{
+    char p[64];
+    snprintf(p, sizeof p, "build/shots/%s.png", name);
+    host_png(p);
+}
+static void fresh(void)                                 /* a unit straight from the box, past the splash */
+{
+    host_nor_erase();
+    memset(&snd, 0, sizeof snd);
+    memset(&seq, 0, sizeof seq);
+    memset(&rec, 0, sizeof rec);
+    memset(&ui, 0, sizeof ui);
+    fm1_in.notes = fm1_in.buttons = 0;
+    host_boot();
+    fm1_ms += 1100u;
+    host_frame();
+}
+static void power_cycle(void)                           /* the app's RAM gone, the flash kept */
+{
+    memset(&snd, 0, sizeof snd);
+    memset(&ui, 0, sizeof ui);
+    memset(&cur, 0, sizeof cur);
+    memset(&set, 0, sizeof set);
+    dirty = 0;
+    host_boot();
+    fm1_ms += 1100u;
+    host_frame();
+}
+
+/* ---------------------------------------------------------------- screens --- */
 static void screen(void)
 {
-    uint16_t key0;
+    static const uint8_t PB[8] = {B_HOME, B_FX, B_ENV, B_LFO, B_EDIT, B_SCL, B_GLO, B_SEQ};
+    static const char *const PN[8] = {"home", "fx", "env", "lfo", "edit", "scl", "glo", "seq"};
+    uint32_t i, k;
+    int all = 1;
+    const char *c = APP_NAME;
     host_boot();
     host_frame();
-    check("boot: the name and version drawn", ink_rows(40, 100) > 20u);
-    {   /* the large face is sparse (tools/gen_aa_font.py L_CHARS): a character it lacks draws as a space */
-        const char *c = APP_NAME;
-        int all = 1;
-        for (; *c; c++)
-            all &= glyph_at(&AF_L, (uint8_t)*c) >= 0;
-        check("boot: every character of APP_NAME is in the large font", all);
-    }
-    check("boot: the keys row drawn", ink_rows(120, 148) > 20u);
-    host_png("build/shots/home.png");
-    key0 = host_fb[134u * 240u + 16u];
+    check("boot: the name drawn", ink_rows(92, 145) > 20u && ink_rows(0, 80) == 0u);
+    for (; *c; c++)
+        all &= glyph_at(&AF_L, (uint8_t)*c) >= 0;
+    check("boot: every character of APP_NAME is in the large font", all);
+    shot("boot");
+    for (i = 0; i < 70u; i++)
+        host_frame();
+    check("after a second: HOME", !ui.splash && ink_rows(28, 148) > 40u);
     host_frame();
     check("lazy: nothing changed, nothing sent to the panel", host_blits == 0u);
-
-    fm1_in.notes = 1u;                                  /* F3 held */
-    host_press(B_PLAY, 1);
-    host_frame();
-    check("a key held: drawn in the accent", host_fb[134u * 240u + 16u] != key0 && host_fb[134u * 240u + 16u] == T_ACCENT);
-    check("a key held: its LED lit (id 14), the others dark", host_led[14] && !host_led[15]);
-    check("a button held: its LED lit", host_led[panel.btn[B_PLAY]]);
-    check("a button held: its name drawn", ink_rows(160, 180) > 8u);
-    host_png("build/shots/held.png");
-    fm1_in.notes = 0;
-    host_press(B_PLAY, 0);
-    host_frame();
-    check("released: the LEDs dark again", !host_led[14] && !host_led[panel.btn[B_PLAY]]);
-
-    host_turn(EN_K1, 3);
-    host_frame();
-    check("a knob turned: the screen follows", host_blits > 0u && knob[0] == 3);
-    host_turn(EN_K4, -2);
-    host_frame();
-    check("KNOB 4 counter-clockwise: negative", knob[3] == -2);
-
-    memset(host_fb, 0, sizeof host_fb);                 /* the platform drew over the screen (UBOOT countdown) */
+    memset(host_fb, 0, sizeof host_fb);                 /* the platform drew over the screen */
     app_redraw = 1;
     host_frame();
-    check("app_redraw: the whole screen drawn again", ink_rows(40, 100) > 20u && !app_redraw);
+    check("app_redraw: every strip drawn again", ink_rows(0, 26) > 5u && ink_rows(28, 148) > 40u && ink_rows(164, 234) > 40u);
 
-    fm1_in.notes = (1u << 27) - 1u;                     /* everything at its widest */
-    fm1_in.buttons = (1u << 14) - 1u;
-    host_turn(EN_K1, -2000);                            /* (clamped at -999) */
-    host_turn(EN_K2, -2000);
-    host_turn(EN_K3, -2000);
-    host_turn(EN_K4, -2000);
-    tone.last_midi = 127;
-    host_frame();
-    host_png("build/shots/widest.png");
+    for (i = 0; i < 8u; i++) {
+        if (i)
+            press(PB[i]);
+        check(PN[i], PAGE[ui.page].btn == PB[i] && ink_rows(28, 148) > 10u && host_led[panel.btn[PB[i]]]);
+        shot(PN[i]);
+        for (k = 0; k < 4u; k++) {                      /* each knob of the page changes the screen */
+            int16_t *v, was;
+            const param_t *p = knob_param(k, &v);
+            if (!p)
+                continue;
+            was = *v;
+            host_turn(EN_K1 + k, was == p->hi ? -1 : 1);
+            host_frame();
+            if (*v == was || !host_blits) {
+                printf("  %s KNOB %u\n", PN[i], k + 1u);
+                all = 0;
+            }
+            *v = was;                                   /* (LEDS off would hide the next page's) */
+            palette_set((uint32_t)set.g[G_PALETTE]);
+            app_redraw = 1;
+        }
+    }
+    check("every knob of every page: its value and the screen change", all);
+    press(B_SEQ);
+    check("SEQ again: back to HOME", ui.page == PG_HOME);
+
+    for (i = 0; i < 8u; i++) {                          /* the widest values: every list entry, both ends */
+        int32_t e;
+        ui.page = PG_HOME;
+        if (i)
+            press(PB[i]);
+        for (e = -4; e <= 12; e++) {
+            for (k = 0; k < 4u; k++) {
+                int16_t *v;
+                const param_t *p = knob_param(k, &v);
+                if (p)
+                    *v = (int16_t)(e < 0 ? p->lo - e - 1 > p->hi ? p->hi : p->lo - e - 1 : e == 12 ? p->hi : clampi(p->lo + e * (p->hi - p->lo) / 12, p->lo, p->hi));
+            }
+            snd.hold = seq.run = rec.on = dirty = 1;
+            for (k = 0; k < STEPS; k++) {
+                cur.step[k].type = ST_NOTE;
+                cur.step[k].n = 4;
+                memset(cur.step[k].note, 121, 4);
+            }
+            cur_smp = (uint8_t)((uint32_t)(e + 4) % SMP_N);
+            cur.v[V_MODE] = MODE_PINGPONG;
+            host_frame();
+        }
+        if (host_clipped) {
+            printf("  %s: %u, the last: %s\n", PN[i], host_clipped, host_clip_what);
+            break;
+        }
+    }
     check("layout: nothing cut or outside its canvas", host_clipped == 0u);
-    if (host_clipped)
-        printf("  (%u, the last: %s)\n", host_clipped, host_clip_what);
-    check("knobs clamped at -999", knob[0] == -999 && knob[3] == -999);
-    fm1_in.notes = fm1_in.buttons = 0;
-    tone.last_midi = 0;
+    fresh();
+}
+
+/* ---------------------------------------------------------------- controls --- */
+static void controls(void)
+{
+    uint32_t i;
+    fresh();
+    turn(EN_SELECT, 1);
+    check("SELECT: the next sample, its id in the preset, unsaved", cur_smp == 1u && cur.smp_id == SMP[1].id && dirty);
+    turn(EN_SELECT, -2);
+    check("SELECT wraps", cur_smp == SMP_N - 1u);
+    turn(EN_ALGO, 1);
+    check("ALGORITHM: ping-pong", cur.v[V_MODE] == MODE_PINGPONG);
+    turn(EN_K1, 7);
+    check("KNOB 1 on HOME: the start", cur.v[V_START] == 7);
+    turn(EN_K1, 500);
+    check("a knob stops at its range", cur.v[V_START] == 99);
+    turn(EN_PRESET, 3);
+    check("PRESETS: preset 4, a default one", set.preset == 3u && cur.v[V_START] == 0 && cur_smp == 0u && !dirty);
+    turn(EN_PRESET, -4);
+    check("PRESETS wraps to 32", set.preset == 31u);
+    press(B_ARP);
+    check("ARP: HOLD on, its LED lit", snd.hold && host_led[panel.btn[B_ARP]]);
+    press(B_ARP);
+    for (i = 0; i < 9u; i++)
+        press(B_OCTUP);
+    check("OCT+: three octaves at most", snd.oct == 3);
+    for (i = 0; i < 9u; i++)
+        press(B_OCTDN);
+    check("OCT-: three octaves at most", snd.oct == -3);
+    snd.oct = -3;                                       /* (at the end of the range the two would not cancel) */
+    host_press(B_OCTDN, 1);
+    host_press(B_OCTUP, 1);
+    host_frame();
+    fm1_in.buttons = 0;
+    host_frame();
+    check("OCT- and OCT+ together: left to the platform", snd.oct == -3);
+    snd.oct = 0;
+
+    press(B_GLO);
+    turn(EN_K2, 1);
+    check("GLO: another palette, not a preset edit", set.g[G_PALETTE] == 3 && T_BG == UI_PALETTES[3].bg && !dirty);
+    fm1_in.notes = 1u;
+    host_frame();
+    check("a held key lights", host_led[14]);
+    turn(EN_K3, -1);
+    check("GLO: LEDs off", !host_led[14] && !host_led[panel.btn[B_GLO]]);
+    fm1_in.notes = 0;
+
+    fresh();                                            /* the sequencer page */
+    press(B_SEQ);
+    key(WHITE_KEY[4]);
+    check("SEQ: a white key selects its step and is silent", rec.cursor == 4u && !snd.v[0].on);
+    turn(EN_SELECT, 1);
+    check("SEQ: SELECT moves the cursor", rec.cursor == 5u && cur_smp == 0u);
+    turn(EN_ALGO, 2);
+    check("SEQ: ALGORITHM makes a tie", cur.step[5].type == ST_TIE);
+    turn(EN_ALGO, -1);
+    check("SEQ: a note step made by hand has a note", cur.step[5].type == ST_NOTE && cur.step[5].n == 1u);
+    rec.cursor = 15;
+    press(B_REC);
+    check("REC: on, its LED lit", rec.on && host_led[panel.btn[B_REC]]);
+    fm1_in.notes = 1u | 1u << 4;                        /* a chord built up over frames */
+    host_frame();
+    fm1_in.notes |= 1u << 7;
+    host_frame();
+    fm1_in.notes = 1u << 7;
+    host_frame();
+    check("REC: nothing stored while a key is held", cur.step[15].type == ST_REST);
+    shot("rec");
+    fm1_in.notes = 0;
+    host_frame();
+    check("REC: the chord stored, on to the next step (wrapping)",
+          cur.step[15].n == 3u && cur.step[15].note[0] == 53u && cur.step[15].note[1] == 57u &&
+              cur.step[15].note[2] == 60u && rec.cursor == 0u && dirty);
+    fm1_in.notes = 63u;
+    host_frame();
+    fm1_in.notes = 0;
+    host_frame();
+    check("REC: four notes a step at most", cur.step[0].n == 4u);
+    press(B_REC);
+    turn(EN_K4, -10);
+    rec.cursor = 5;
+    turn(EN_SELECT, 1);
+    check("SEQ: the cursor stays inside the length", cur.v[V_LENGTH] == 6 && rec.cursor == 0u);
+    press(B_REC);
+    press(B_HOME);
+    check("leaving SEQ ends step entry", !rec.on);
 }
 
 /* ---------------------------------------------------------------- flash --- */
-static void power_cycle(void)                           /* the app's RAM gone, the flash kept */
-{
-    memset(knob, 0, sizeof knob);
-    saved = 0;
-    host_boot();
-    host_frame();
-}
-
-static void press_save(void)
-{
-    host_press(B_SAVE, 1);
-    host_frame();
-    host_press(B_SAVE, 0);
-    host_frame();
-}
-
 static void persistence(void)
 {
-    host_nor_erase();                                   /* a fresh unit (the widest screen above held SAVE too) */
-    host_turn(EN_K1, 5 - knob[0]);
-    host_turn(EN_K2, -7 - knob[1]);
-    host_frame();
+    preset_t p;
+    fresh();
+    turn(EN_K1, 5);
     power_cycle();
-    check("not saved: power-on starts at zero", knob[0] == 0 && knob[1] == 0);
-    host_turn(EN_K1, 5);
-    host_turn(EN_K2, -7);
-    host_frame();
-    press_save();
-    check("SAVE: stored, SAVED shown", saved == 1 && host_erases > 0u);
-    host_png("build/shots/saved.png");
+    check("not saved: power-on gives the default", cur.v[V_START] == 0);
+    turn(EN_K1, 5);
+    turn(EN_SELECT, 6);
+    cur.step[2].type = ST_TIE;
+    press(B_SAVE);
+    check("SAVE asks first: nothing written", ui.page == PG_SAVE && host_erases == 0u && !ui.slot_used);
+    shot("save");
+    press(B_HOME);
+    check("HOME cancels", ui.page == PG_HOME && host_erases == 0u && dirty);
+    press(B_SAVE);
+    turn(EN_PRESET, 9);
+    press(B_SAVE);
+    check("SAVE again: stored in the slot chosen", ui.result == 1 && set.preset == 9u && !dirty && ui.slot_used);
+    shot("saved");
+    press(B_HOME);
     power_cycle();
-    check("power-on: the saved values back", knob[0] == 5 && knob[1] == -7 && knob[2] == 0);
-    host_turn(EN_K1, 1);
-    host_frame();
-    check("a knob turned after SAVE: SAVED gone", saved == 0);
-    {   /* the unit ran another firmware since: its record in the same slot must read as empty */
-        int32_t other[4] = {111, 222, 333, 444};
-        host_nor_erase();
-        store_save(0, 0x12345678u, other, sizeof other);
-        power_cycle();
-        check("another app's record: ignored (zeros)", knob[0] == 0 && knob[3] == 0);
+    check("power-on: the last saved preset, its values, sample and pattern",
+          set.preset == 9u && cur.v[V_START] == 5 && cur_smp == 6u && cur.step[2].type == ST_TIE);
+    turn(EN_PRESET, -9);
+    check("the other slots stay empty", cur.v[V_START] == 0 && set.preset == 0u);
+
+    preset_default(&p);                                 /* damaged values, from a bug or another version */
+    for (uint32_t i = 0; i < V_MAX; i++)
+        p.v[i] = i & 1u ? 32767 : -32768;
+    memset(p.step, 255, sizeof p.step);
+    store_save(1, APP_ID, &p, sizeof p);
+    turn(EN_PRESET, 1);
+    {
+        int ok = 1;
+        for (uint32_t i = 0; i < NV; i++)
+            ok &= cur.v[i] >= PARAM[i].lo && cur.v[i] <= PARAM[i].hi;
+        for (uint32_t i = 0; i < STEPS; i++)
+            ok &= cur.step[i].type < NSTEP && cur.step[i].n <= CHORD && cur.step[i].note[3] < 128u;
+        check("damaged values: every one back in its range", ok);
     }
-    {   /* a record of ours with values out of range (an older version, a bug): clamped */
-        int32_t wild[4] = {5000, -5000, 1, 2};
-        store_save(0, APP_ID, wild, sizeof wild);
-        power_cycle();
-        check("stored values out of range: clamped", knob[0] == 999 && knob[1] == -999 && knob[3] == 2);
-    }
+    preset_default(&p);
+    p.smp_id = 250;
+    store_save(1, APP_ID, &p, sizeof p);
+    turn(EN_PRESET, 1);
+    turn(EN_PRESET, -1);
+    check("a sample this build lacks: the first one, and said so", cur_smp == 0u && smp_missing);
+    shot("missing");
+    p.smp_id = SMP[2].id;
+    p.v[V_START] = 44;
+    store_save(1, APP_ID, &p, 4u + 2u);                 /* an older, shorter record: version, id, one value */
+    turn(EN_PRESET, 1);
+    turn(EN_PRESET, -1);
+    check("a shorter record: the rest stays at the defaults", cur_smp == 2u && cur.v[V_START] == 44 && cur.v[V_LEVEL] == 80);
+    store_save(1, 0x12345678u, &p, sizeof p);           /* the unit ran another firmware since */
+    store_save(1, 0x12345678u, &p, sizeof p);
+    turn(EN_PRESET, 1);
+    turn(EN_PRESET, -1);
+    check("another app's record: read as empty", cur_smp == 0u && cur.v[V_START] == 0);
     flash_ok = 0;
-    press_save();
-    check("no flash: SAVE fails visibly", saved == -1);
+    press(B_SAVE);
+    press(B_SAVE);
+    check("no flash: SAVE fails visibly", ui.result == -1);
+    shot("save_failed");
     flash_ok = 1;
-    memset(knob, 0, sizeof knob);
-    saved = 0;
-    host_frame();
 }
 
 /* ---------------------------------------------------------------- sound --- */
@@ -184,66 +357,192 @@ static int32_t max_step(const int32_t *b, uint32_t frames)   /* the largest jump
     return m;
 }
 
-static int same_lr(const int32_t *b, uint32_t frames)
+static uint32_t gates(void)
 {
-    uint32_t i;
-    for (i = 0; i < frames; i++)
-        if (b[2u * i] != b[2u * i + 1u])
-            return 0;
-    return 1;
+    uint32_t i, n = 0;
+    for (i = 0; i < NVOICE; i++)
+        n += snd.v[i].on && snd.v[i].gate;
+    return n;
+}
+static void quiet(void)                                 /* everything off and faded */
+{
+    fm1_in.notes = 0;
+    snd.hold = 0;
+    snd.off_req = 1;
+    host_render(buf, 2048);
 }
 
 static void sound(void)
 {
     double f;
-    uint32_t pkt;
+    uint32_t i, step;
+    fresh();                                            /* HUM: C3 (note 48), a strong fundamental */
     host_render(buf, 1024);
     check("silence with nothing held", peak(buf, 1024) == 0);
-
     fm1_in.notes = 1u;                                  /* key 0: F3, 174.61 Hz */
     host_render(buf, FS / CTL * CTL);
     f = pitch(buf, FS / CTL * CTL);
     check("key F3: 174.6 Hz (+-0.5)", fabs(f - 174.61) < 0.5);
-    check("key F3: peak below the AMP ceiling, above -20 dB", peak(buf, FS / CTL * CTL) <= AMP && peak(buf, FS / CTL * CTL) > 3000);
-    check("key F3: the attack ramps (no click)", max_step(buf, 2048) < 600);
-    check("mono: left = right", same_lr(buf, FS / CTL * CTL));
-    fm1_in.notes = 1u | 1u << 12;                       /* F3 and F4 held: the lowest plays */
-    host_render(buf, 8192);
-    check("two keys: the lowest plays", fabs(pitch(buf + 2u * 4096u, 4096) - 174.61) < 2.0);
+    check("key F3: a healthy level", peak(buf, FS / CTL * CTL) > 2000 && peak(buf, FS / CTL * CTL) < 12000);
+    step = (uint32_t)max_step(buf + 2u * 8192u, 8192);
+    check("the attack and the loop: no click", max_step(buf, 4096) <= (int32_t)step + 60 &&
+              max_step(buf, FS / CTL * CTL) <= (int32_t)step + 60);
     fm1_in.notes = 0;
     host_render(buf, 1024);
-    check("released: silent within 1024 frames, no click", peak(buf + 2u * 512u, 512) == 0 && max_step(buf, 1024) < 600);
-
-    host_midi(0x90, 69, 100);                           /* A4 over USB-MIDI */
+    check("released: exact silence within 1024 frames, no click", peak(buf + 2u * 512u, 512) == 0 && max_step(buf, 1024) <= (int32_t)step + 60);
+    {   /* notes that start and end anywhere in the wave */
+        int ok = 1;
+        for (i = 0; i < 16u; i++) {
+            cur.v[V_START] = (int16_t)(i * 3u + 1u);
+            fm1_in.notes = 1u;
+            host_render(buf, 1024u + 32u * i);
+            fm1_in.notes = 0;
+            host_render(buf + 2u * (1024u + 32u * i), 1024);
+            ok &= max_step(buf, 2048u + 32u * i) <= (int32_t)step + 60;
+        }
+        check("sixteen notes cut anywhere in the wave: no click", ok);
+        cur.v[V_START] = 0;
+    }
+    cur.v[V_TUNE] = 12;
+    fm1_in.notes = 1u;
     host_render(buf, FS / CTL * CTL);
-    f = pitch(buf, FS / CTL * CTL);
-    check("MIDI A4: 440 Hz (+-1)", fabs(f - 440.0) < 1.0);
-    check("MIDI A4: shown as the last note", tone.last_midi == 69u);
-    host_midi(0x80, 60, 0);                             /* another note's off */
+    check("TUNE +12: an octave up", fabs(pitch(buf, FS / CTL * CTL) - 349.23) < 1.0);
+    cur.v[V_TUNE] = 0;
+    cur.v[V_FINE] = -50;
+    host_render(buf, FS / CTL * CTL);
+    check("FINE -50: a quarter tone down", fabs(pitch(buf, FS / CTL * CTL) - 169.64) < 0.5);
+    cur.v[V_FINE] = 0;
+    quiet();
+
+    host_midi(0x90, 69, 100);                           /* A4 over MIDI */
+    host_render(buf, FS / CTL * CTL);
+    check("MIDI A4: 440 Hz (+-1)", fabs(pitch(buf, FS / CTL * CTL) - 440.0) < 1.0);
+    host_midi(0x80, 60, 0);
     host_render(buf, 1024);
-    check("note-off of another note: A4 goes on", peak(buf + 2u * 512u, 512) > 3000);
-    host_midi(0x90, 69, 0);                             /* note-on velocity 0 = off */
+    check("another note's off: A4 goes on", gates() == 1u);
+    host_midi(0x90, 69, 0);
     host_render(buf, 1024);
     check("note-on velocity 0: off", peak(buf + 2u * 512u, 512) == 0);
-
-    host_midi(0x91, 57, 100);                           /* any channel */
+    set.g[G_CHANNEL] = 3;
+    host_midi(0x91, 57, 100);
     host_render(buf, 1024);
-    check("channel 2 plays too", peak(buf + 2u * 512u, 512) > 3000);
+    check("MIDI CH 3: channel 2 ignored", gates() == 0u);
+    host_midi(0x92, 57, 100);
+    host_render(buf, 1024);
+    check("MIDI CH 3: channel 3 plays", gates() == 1u);
+    set.g[G_CHANNEL] = 0;
     midi_in_overflow = 1;                               /* a broken stream: events lost */
     host_render(buf, 1024);
-    check("MIDI ring overflow: every note released", peak(buf + 2u * 512u, 512) == 0 && !midi_in_overflow);
+    check("MIDI ring overflow: every MIDI note released", gates() == 0u && !midi_in_overflow);
 
+    fm1_in.notes = 1u;                                  /* the octave changes under a held key */
+    host_render(buf, 1024);
+    snd.oct = 1;
+    fm1_in.notes = 0;
+    host_render(buf, 1024);
+    check("OCT+ while a key is held: its note still ends", gates() == 0u);
+    snd.oct = 0;
+
+    snd.hold = 1;                                       /* HOLD */
+    fm1_in.notes = 1u | 1u << 7;
+    host_render(buf, 1024);
+    fm1_in.notes = 0;
+    host_render(buf, 4096);
+    host_frame();
+    check("HOLD: released notes go on, their keys lit", gates() == 2u && peak(buf + 2u * 2048u, 2048) > 1000 && host_led[14] && host_led[21]);
     fm1_in.notes = 1u;
     host_render(buf, 1024);
     fm1_in.notes = 0;
-    host_midi(0x90, 64, 100);
+    host_render(buf, 1024);
+    check("HOLD: the key again ends its note only", gates() == 1u);
+    fm1_in.notes = 1u << 3;
+    host_render(buf, 1024);
+    snd.hold = 0;
+    host_render(buf, 1024);
+    check("HOLD off: latched notes end, a held key's goes on", gates() == 1u);
+    quiet();
+    check("all released: exact silence", peak(buf + 2u * 1024u, 1024) == 0);
+
+    fm1_in.notes = 0xFFu;                               /* eight voices, then a ninth */
+    host_render(buf, 8192);
+    check("eight keys: eight voices, never over full scale", gates() == 8u && peak(buf, 8192) <= 32767);
+    fm1_in.notes = 0x1FFu;
+    host_render(buf, 1024);
+    {
+        uint32_t oldest = 0, newest = 0;
+        for (i = 0; i < NVOICE; i++) {
+            oldest += snd.v[i].note == 53u;
+            newest += snd.v[i].note == 61u;
+        }
+        check("a ninth key takes the oldest voice", gates() == 8u && !oldest && newest == 1u);
+    }
+    quiet();
+    host_midi(0x90, 60, 100);
+    host_render(buf, 1024);
+    fm1_in.notes = 1u;
+    host_render(buf, 1024);
     app_audio_stop();
     host_render(buf, 1024);
-    check("app_audio_stop: silent at once, the MIDI note forgotten", peak(buf, 1024) == 0);
-    while (host_midi_out(&pkt))
-        ;
-    midi_out(0x90, 60, 100);
-    check("midi_out: a USB-MIDI note-on packet", host_midi_out(&pkt) && pkt == (0x09u | 0x90u << 8 | 60u << 16 | 100u << 24));
+    check("app_audio_stop: silent at once, every note forgotten", peak(buf, 1024) == 0 && gates() == 0u);
+    quiet();
+
+    {   /* every sample, region and loop mode at both ends of the pitch range: inside the data (ASan watches), and
+         * silent after the release */
+        int ok = 1, end = 1;
+        uint32_t m, r, k;
+        static const uint8_t NOTE[3] = {0, 60, 127};
+        for (i = 0; i < SMP_N; i++)
+            for (m = 0; m < NMODE; m++)
+                for (r = 0; r < 4u; r++)
+                    for (k = 0; k < 3u; k++) {
+                        uint32_t j;
+                        cur_smp = (uint8_t)i;
+                        cur.v[V_MODE] = (int16_t)m;
+                        cur.v[V_START] = r & 1u ? 99 : 0;
+                        cur.v[V_LOOP] = r & 2u ? 1 : 100;
+                        host_midi(0x90, NOTE[k], 127);
+                        host_render(buf, 3200);
+                        for (j = 0; j < NVOICE; j++)
+                            ok &= !snd.v[j].on || (snd.v[j].pos >= (int32_t)snd.v[j].start && snd.v[j].pos < (int32_t)snd.v[j].end &&
+                                                   snd.v[j].end <= SMP[i].len);
+                        cur.v[V_START] = 50;            /* the region moves under the voice */
+                        host_render(buf, 64);
+                        host_midi(0x80, NOTE[k], 0);
+                        host_render(buf, 1024);
+                        end &= peak(buf + 2u * 768u, 256) == 0;
+                    }
+        check("every sample, region and mode: the voice stays in its region", ok);
+        check("... and ends in exact silence", end);
+    }
+    fresh();
+    cur_smp = SMP_N - 1u;                               /* HD10, 0.59 s, once at its own pitch */
+    cur.v[V_MODE] = MODE_ONESHOT;
+    host_midi(0x90, 60, 100);
+    host_render(buf, FS / 2u / CTL * CTL);
+    check("ONE SHOT: sounding at 0.5 s", gates() == 1u);
+    host_render(buf, FS / 4u / CTL * CTL);
+    check("ONE SHOT: over by 0.75 s, the note still held", gates() == 0u && peak(buf + 2u * 8192u, 1024) == 0);
+    host_midi(0x80, 60, 0);
+
+    fresh();                                            /* the clock */
+    cur.v[V_TEMPO] = 120;                               /* 8 sixteenths a second */
+    cur.v[V_LENGTH] = 16;
+    press(B_PLAY);
+    host_render(buf, FS / CTL * CTL);
+    check("PLAY at 120 BPM: step 8 after a second (a block short of 9)", seq.step == 7u || seq.step == 8u);
+    press(B_SEQ);
+    shot("seq_play");
+    cur.v[V_LENGTH] = 3;
+    host_render(buf, FS / CTL * CTL);
+    check("the pattern keeps its length", seq.step < 3u);
+    host_adc[FM1_ADC_MASTER] = 0;
+    for (i = 0; i < 100u; i++)
+        host_frame();
+    fm1_in.notes = 1u;
+    host_render(buf, 1024);
+    check("MASTER at zero: silent", peak(buf + 2u * 64u, 960) == 0);
+    host_adc[FM1_ADC_MASTER] = 700;
+    quiet();
 }
 
 int main(void)
@@ -251,6 +550,7 @@ int main(void)
     if (system("mkdir -p build/shots"))
         return 1;
     screen();
+    controls();
     persistence();
     sound();
     puts(failed ? "APP TEST FAILED" : "app test passed");

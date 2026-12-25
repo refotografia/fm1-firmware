@@ -1,220 +1,200 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * Copyright (C) 2026 M-Vave-OP1 contributors */
-/* The start app: proof that the platform works end to end, and a template for the real one. It shows its name and
- * version, the keys, buttons and knobs as they are pressed and turned (and lights their LEDs), the last MIDI note and
- * the audio load, plays a triangle wave on the lowest held key or MIDI note, and keeps the knobs' values in flash
- * (SAVE stores them, power-on loads them: store.c). Replace it (the fm1-new-project
- * skill does that with you); keep the contract in app.h. */
+ * Copyright (C) 2026 Guilherme Maranhão */
+/* Deriva: a texture and drone sampler (docs/SPEC.md). This file holds the app contract's main-loop side (app.h): boot,
+ * the controls, the LEDs; the parts are data.c (presets), seq.c (the pattern), sound.c (the audio ISR), ui.c (the
+ * screens), included below in dependency order. */
 #ifndef APP_NAME
 #define APP_NAME "DERIVA"
 #endif
 #ifndef APP_VERSION
 #define APP_VERSION "v0.1"       /* build.py --release X.Y */
 #endif
-#define APP_ID 0x3876C6BFu       /* this app's records in the store (store.c): every app its own (setup/new_project.py
-                                  * draws one), so another firmware's data in the same flash reads as empty */
+#define APP_ID 0x3876C6BFu       /* this app's records in the store (store.c): every app its own */
 
-/* ---------------------------------------------------------- audio (ISR) --- */
-#define NOTE_KEY0 53u            /* note key 0 is F3 (hal/fm1_input.h fm1_in.notes) */
-#define AMP 12000                /* the triangle's peak, Q15 (~ -9 dB) */
-#define RAMP 64                  /* gain steps per block up or down: ~6 ms from silence to full, no clicks */
+#include "samples.h"
+#include "data.c"
+#include "seq.c"
+#include "sound.c"
+#include "ui.c"
 
-/* phase increments of C4 .. B4 (2^32 f / FS); other octaves shift */
-static const uint32_t OCT4_INC[12] = {25480119u, 26995246u, 28600467u, 30301139u, 32102938u, 34011878u,
-                                      36034330u, 38177043u, 40447168u, 42852281u, 45400411u, 48100060u};
+static const uint8_t WHITE_KEY[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};   /* from F3 */
 
-static struct {
-    uint32_t phase, inc;
-    int32_t gain;                /* 0 .. 1024 */
-    uint8_t midi_note;           /* held over MIDI, 0 = none */
-    volatile uint8_t last_midi;  /* for the screen: the last note-on received (0: none yet) */
-    volatile uint8_t stop_req;   /* main loop -> ISR: forget every note (app_audio_stop) */
-} tone;
-
-static uint32_t note_inc(uint32_t n)             /* MIDI note -> phase increment */
+static void page_go(uint32_t page)
 {
-    uint32_t oct = n / 12u, inc = OCT4_INC[n % 12u];
-    return oct >= 5u ? inc << (oct - 5u) : inc >> (5u - oct);
-}
-
-static __attribute__((noinline)) void tone_midi(uint32_t pkt)   /* one channel message (any channel) */
-{
-    uint32_t st = (pkt >> 8) & 0xF0u, d1 = (pkt >> 16) & 0x7Fu, d2 = (pkt >> 24) & 0x7Fu;
-    if (pkt == MIDI_LOST)
-        tone.midi_note = 0;
-    else if (st == 0x90u && d2) {
-        tone.midi_note = (uint8_t)d1;
-        tone.last_midi = (uint8_t)d1;
-    } else if ((st == 0x80u || st == 0x90u) && d1 == tone.midi_note)
-        tone.midi_note = 0;
-}
-
-static void app_audio(int32_t *out, uint32_t n)
-{
-    uint32_t keys = fm1_in.notes, pkt, i, note = 0;
-    int32_t target;
-    while (midi_in_take(&pkt, 0))
-        tone_midi(pkt);
-    if (tone.stop_req) {                         /* after the queue: what came before the stop is forgotten too */
-        tone.stop_req = 0;
-        tone.midi_note = 0;
-        tone.gain = 0;
+    if (page == PG_SAVE) {
+        ui.back = ui.page;
+        ui.slot = set.preset;
+        ui.slot_used = (uint8_t)preset_used(ui.slot);
     }
-    if (keys)
-        note = NOTE_KEY0 + (uint32_t)__builtin_ctz(keys);
-    else if (tone.midi_note)
-        note = tone.midi_note;
-    if (note)
-        tone.inc = note_inc(note);
-    target = note ? 1024 : 0;
-    for (i = 0; i < n; i++) {
-        int32_t tri, s;
-        if (tone.gain < target)
-            tone.gain += tone.gain + RAMP / 8 > target ? target - tone.gain : RAMP / 8;
-        else if (tone.gain > target)
-            tone.gain -= tone.gain - RAMP / 8 < target ? tone.gain - target : RAMP / 8;
-        tone.phase += tone.inc;
-        tri = (int32_t)(tone.phase >> 16) - 32768;            /* saw, -32768 .. 32767 */
-        tri = (tri < 0 ? -tri : tri) * 2 - 32768;             /* triangle */
-        s = (tri * AMP >> 15) * tone.gain >> 10;
-        out[2u * i] = s;
-        out[2u * i + 1u] = s;
+    ui.result = 0;
+    ui.page = (uint8_t)page;
+    if (page != PG_SEQ && rec.on) {              /* step entry lives on the SEQ page */
+        rec.on = 0;
+        rec_reset();
     }
 }
 
-static void app_audio_stop(void) { tone.stop_req = 1; }
-
-/* -------------------------------------------------------- screen (main loop) --- */
-static int32_t knob[4];                          /* KNOB 1..4, summed steps: the stored record (slot 0) */
-static int8_t saved;                             /* the status line: 1 SAVED, -1 SAVE FAILED, 0 nothing */
-static uint32_t drawn_sig;                       /* what the screen shows (lazy drawing: redraw on a change) */
-static uint32_t last_buttons;                    /* (presses: the buttons down now and not last frame) */
-
-static uint32_t screen_sig(void)                 /* every value the screen shows goes in here */
+static void preset_go(uint32_t i)                /* another preset: the notes of the one before fade */
 {
-    uint32_t h = 2166136261u, i;
-    uint32_t v[10] = {fm1_in.notes, fm1_in.buttons, (uint32_t)knob[0], (uint32_t)knob[1], (uint32_t)knob[2],
-                      (uint32_t)knob[3], tone.last_midi, audio_cpu_q8 * 100u / 256u, usb.config, (uint32_t)saved};
-    for (i = 0; i < 10u; i++)
-        h = (h ^ v[i]) * 16777619u;
-    return h;
+    preset_load(i);
+    snd.off_req = 1;
+    rec_reset();
+    if (rec.cursor >= cur.v[V_LENGTH])
+        rec.cursor = 0;
 }
 
-static void num(char *b, int32_t v)              /* signed decimal */
+static void app_buttons(uint32_t pressed)
 {
-    char t[12];
-    uint32_t n = 0, u = v < 0 ? (uint32_t)-v : (uint32_t)v;
-    if (v < 0)
-        *b++ = '-';
-    do
-        t[n++] = (char)('0' + u % 10u);
-    while ((u /= 10u) && n < sizeof t);
-    while (n)
-        *b++ = t[--n];
-    *b = 0;
+    uint32_t p;
+    if (pressed & panel_mask(B_SAVE)) {
+        if (ui.page != PG_SAVE)
+            page_go(PG_SAVE);
+        else if (!ui.result) {
+            ui.result = preset_save(ui.slot) ? -1 : 1;
+            ui.slot_used = (uint8_t)preset_used(ui.slot);
+        }
+    }
+    for (p = 0; p < PG_SAVE; p++)                /* a page button: its page, again: HOME; from SAVE: the page it covered */
+        if (pressed & panel_mask(PAGE[p].btn))
+            page_go(ui.page == PG_SAVE && p == PG_HOME ? ui.back : ui.page == p ? PG_HOME : p);
+    if (pressed & panel_mask(B_ARP))
+        snd.hold ^= 1u;
+    if (pressed & panel_mask(B_PLAY))
+        seq.run ^= 1u;
+    if (pressed & panel_mask(B_REC)) {
+        uint32_t on = !rec.on;
+        if (on)
+            page_go(PG_SEQ);
+        rec.on = (uint8_t)on;
+        rec_reset();
+    }
+    if (!panel_held(B_OCTDN) || !panel_held(B_OCTUP)) {   /* (both: the platform's recovery hold) */
+        if (pressed & panel_mask(B_OCTDN))
+            snd.oct = (int8_t)clampi(snd.oct - 1, -3, 3);
+        if (pressed & panel_mask(B_OCTUP))
+            snd.oct = (int8_t)clampi(snd.oct + 1, -3, 3);
+    }
 }
 
-static void draw_keys(uint32_t y)                /* the 27 note keys, F3 .. G5, held ones in the accent */
-{
-    uint32_t k, keys = fm1_in.notes;
-    cv_begin(240, 28, T_BG);
-    for (k = 0; k < 27u; k++)
-        cv_rrect(13 + (int32_t)k * 8, 2, 6, 24, 2, (keys >> k) & 1u ? T_ACCENT : T_RAISE, T_BG);
-    cv_blit(0, y);
-}
+static int32_t wrap(int32_t v, int32_t n) { return ((v % n) + n) % n; }
 
-static void draw_buttons(uint32_t y)             /* the held buttons by their printed names */
+static void app_knobs(void)
 {
-    char line[80];
-    uint32_t b, n = 0, k;
-    for (b = 0; b < NB; b++) {
-        if (!panel_held(b))
+    int32_t s, k;
+    if ((s = panel_enc(EN_PRESET)) != 0) {
+        if (ui.page == PG_SAVE) {
+            ui.slot = (uint8_t)wrap(ui.slot + s, PRESETS);
+            ui.slot_used = (uint8_t)preset_used(ui.slot);
+            ui.result = 0;
+        } else
+            preset_go((uint32_t)wrap(set.preset + s, PRESETS));
+    }
+    s = panel_enc(EN_SELECT);
+    if (s && ui.page == PG_SEQ) {
+        rec.cursor = (uint8_t)wrap(rec.cursor + s, cur.v[V_LENGTH]);
+        rec_reset();
+    } else if (s && ui.page != PG_SAVE) {
+        cur_smp = (uint8_t)wrap(cur_smp + s, SMP_N);
+        cur.smp_id = SMP[cur_smp].id;
+        smp_missing = 0;
+        dirty = 1;
+    }
+    s = panel_enc(EN_ALGO);
+    if (s && ui.page == PG_SEQ)
+        step_type(rec.cursor, (uint32_t)wrap(cur.step[rec.cursor].type + s, NSTEP));
+    else if (s && ui.page != PG_SAVE) {
+        cur.v[V_MODE] = (int16_t)wrap(cur.v[V_MODE] + s, NMODE);
+        dirty = 1;
+    }
+    for (k = 0; k < 4; k++) {
+        int16_t *v, was;
+        const param_t *p = knob_param((uint32_t)k, &v);
+        s = panel_enc((uint32_t)(EN_K1 + k));
+        if (!s || !p)
             continue;
-        if (n)
-            line[n++] = ' ';
-        for (k = 0; B_NAME[b][k] && n + 1u < sizeof line; k++)
-            line[n++] = B_NAME[b][k];
+        was = *v;
+        *v = (int16_t)clampi(was + s, p->lo, p->hi);
+        if (*v == was)
+            continue;
+        if (ui.page != PG_GLO)
+            dirty = 1;
+        else if (v == &set.g[G_PALETTE]) {
+            palette_set((uint32_t)*v);
+            app_redraw = 1;
+        }
+        if (rec.cursor >= cur.v[V_LENGTH])
+            rec.cursor = (uint8_t)(cur.v[V_LENGTH] - 1);
     }
-    line[n] = 0;
-    if (!n)
-        str_cpy(line, "-", sizeof line);
-    if (text_w(&AF_M, line) > 232) {             /* many held: the end ellipsised, the rest left-aligned */
-        char fit[48];
-        text_fit(fit, sizeof fit, line, &AF_M, 232);
-        cv_begin(240, AF_M.h, T_BG);
-        cv_text_flags(4, 0, &AF_M, fit, T_TEXT, T_BG, 1u);
-    } else {
-        cv_begin(240, AF_M.h, T_BG);
-        cv_text_in(0, 0, 240, &AF_M, line, T_TEXT, T_BG);
-    }
-    cv_blit(0, y);
 }
 
-static void draw_status(uint32_t y)              /* knobs, MIDI, load, USB */
+static void app_leds(void)
 {
-    char b[16];
-    uint32_t i;
-    cv_begin(240, 2u * AF_S.h + 4u, T_BG);
-    for (i = 0; i < 4u; i++) {
-        num(b, knob[i]);
-        cv_text(8 + (int32_t)i * 58, 0, &AF_S, b, T_THEME);
-    }
-    str_cpy(b, "MIDI ", sizeof b);
-    num(b + 5, tone.last_midi);
-    cv_text(8, AF_S.h + 4, &AF_S, tone.last_midi ? b : "MIDI -", T_MID);
-    str_cpy(b, "CPU ", sizeof b);
-    num(b + 4, (int32_t)(audio_cpu_q8 * 100u / 256u));
-    cv_text(96, AF_S.h + 4, &AF_S, b, T_MID);
-    cv_text(184, AF_S.h + 4, &AF_S, saved > 0 ? "SAVED" : saved < 0 ? "FAILED" : usb.config ? "USB" : "",
-            saved < 0 ? T_REC : T_MID);
-    cv_blit(0, y);
+    uint32_t i, on = fm1_in.buttons, keys = 0, blink = (fm1_ms >> 8) & 1u;
+    on |= panel_mask(PAGE[ui.page].btn);
+    if (snd.hold)
+        on |= panel_mask(B_ARP);
+    if (seq.run)
+        on |= panel_mask(B_PLAY);
+    if (rec.on)
+        on |= panel_mask(B_REC);
+    if (snd.keys_off) {                          /* the steps on the white keys: filled ones lit, the cursor blinks */
+        for (i = 0; i < STEPS; i++)
+            if (seq.run && seq.step == i ? cur.step[i].type == ST_REST
+                                         : i == rec.cursor ? blink : cur.step[i].type != ST_REST)
+                keys |= 1u << WHITE_KEY[i];
+    } else
+        keys = fm1_in.notes | snd.lit;
+    if (!set.g[G_LEDS])
+        on = keys = 0;
+    for (i = 0; i < 14u; i++)
+        fm1_led_key(i, (int)((on >> i) & 1u));
+    for (i = 0; i < 27u; i++)
+        fm1_led_key(14u + i, (int)((keys >> i) & 1u));
 }
 
-static void draw_all(void)
+static void app_master(void)                     /* the MASTER pot (10 bits), smoothed, squared for the ear */
 {
-    lcd_fill(0, 0, 240, 240, T_BG);
-    draw_text_line(0, 40, 240, &AF_L, APP_NAME, T_TEXT, T_BG, 1);
-    draw_text_line(0, 76, 240, &AF_S, APP_VERSION, T_MID, T_BG, 1);
-    drawn_sig = ~screen_sig();
+    static int32_t f = -1;
+    int32_t v = fm1_adc_read(FM1_ADC_MASTER);
+    if (v < 0)
+        return;                                  /* (no reading this time) */
+    f = f < 0 ? v << 4 : f + ((v << 4) - f) / 8;
+    v = f >> 4;
+    v = v < 8 ? 0 : v > 1010 ? 1024 : v;
+    snd.master = (uint16_t)(v * v >> 10);
 }
 
 static void app_init(void)
 {
-    int32_t i;
-    if (store_load(0, APP_ID, knob, sizeof knob) == (int32_t)sizeof knob)   /* else: none, or not ours: zeros */
-        for (i = 0; i < 4; i++)
-            knob[i] = knob[i] < -999 ? -999 : knob[i] > 999 ? 999 : knob[i];   /* (never trust what was stored) */
-    draw_all();
+    data_init();
+    palette_set((uint32_t)set.g[G_PALETTE]);
+    app_master();
+    fm1_input_note_edges();
+    ui.splash = 1;
+    ui.t0 = fm1_ms;
+    app_redraw = 1;
+    ui_draw();
 }
 
 static void app_frame(void)
 {
-    uint32_t i, sig, pressed = fm1_in.buttons & ~last_buttons;
-    last_buttons = fm1_in.buttons;
-    for (i = 0; i < 4u; i++) {                   /* -999 .. 999: the screen's columns hold four digits */
-        int32_t s = panel_enc(EN_K1 + i);
-        if (s)
-            saved = 0;
-        knob[i] += s;
-        knob[i] = knob[i] < -999 ? -999 : knob[i] > 999 ? 999 : knob[i];
+    uint32_t i, pressed = fm1_input_edges(0), notes = fm1_input_note_edges();
+    if (ui.splash && (pressed || notes || fm1_ms - ui.t0 >= SPLASH_MS)) {
+        ui.splash = 0;
+        app_redraw = 1;
     }
-    if (pressed & panel_mask(B_SAVE))            /* ~50 ms: the audio fades out and in around the erase */
-        saved = store_save(0, APP_ID, knob, sizeof knob) ? -1 : 1;
-    for (i = 0; i < 14u; i++)                    /* LEDs: what is held is lit (ids: 0..13 buttons, 14..40 keys) */
-        fm1_led_key(i, (int)((fm1_in.buttons >> i) & 1u));
-    for (i = 0; i < 27u; i++)
-        fm1_led_key(14u + i, (int)((fm1_in.notes >> i) & 1u));
-    if (app_redraw) {
-        app_redraw = 0;
-        draw_all();
-    }
-    sig = screen_sig();
-    if (sig == drawn_sig)
-        return;
-    drawn_sig = sig;
-    draw_keys(120);
-    draw_buttons(160);
-    draw_status(190);
+    app_buttons(pressed);
+    app_knobs();
+    snd.keys_off = ui.page == PG_SEQ && !rec.on;
+    if (snd.keys_off)
+        for (i = 0; i < STEPS; i++)
+            if (((notes >> WHITE_KEY[i]) & 1u) && i < (uint32_t)cur.v[V_LENGTH])
+                rec.cursor = (uint8_t)i;
+    if (rec.on)
+        rec_keys(notes, fm1_in.notes, KEY0 + 12 * snd.oct);
+    app_master();
+    app_leds();
+    ui_draw();
 }
 
 static const char *app_fault_name(void) { return APP_NAME " CRASH"; }

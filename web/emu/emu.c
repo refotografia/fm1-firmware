@@ -22,6 +22,7 @@ static uint32_t web_draws;               /* transfers to the panel so far: the p
 
 EXPORT void web_boot(void)
 {
+    host_adc[FM1_ADC_MASTER] = 1023;     /* the page has no MASTER pot: fully up */
     host_boot();
     web_draws++;
 }
