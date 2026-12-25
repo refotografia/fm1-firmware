@@ -75,6 +75,7 @@ static void fresh(void)                                 /* a unit straight from 
 static void snappy(void)                                /* a plain envelope, for tests of other things */
 {
     cur.v[V_ATT] = cur.v[V_DEC] = cur.v[V_REL] = 0;
+    cur.v[V_CHORUS] = 0;
 }
 static void power_cycle(void)                           /* the app's RAM gone, the flash kept */
 {
@@ -559,6 +560,240 @@ static void loops(void)
     quiet();
 }
 
+static double pitch_lo, pitch_hi;                       /* the range of the pitch over s seconds, in cents of f */
+static void pitch_range(double f, double s)
+{
+    double t, c;
+    pitch_lo = 1e9;
+    pitch_hi = -1e9;
+    for (t = 0; t < s; t += 2048.0 / FS) {
+        host_render(buf, 2048);
+        c = 1200 * log2(pitch(buf, 2048) / f);
+        pitch_lo = c < pitch_lo ? c : pitch_lo;
+        pitch_hi = c > pitch_hi ? c : pitch_hi;
+    }
+}
+static double lvl_lo, lvl_hi;                           /* the range of the level over s seconds */
+static void level_range(double s)
+{
+    double t, r;
+    lvl_lo = 1e9;
+    lvl_hi = 0;
+    for (t = 0; t < s; t += 1024.0 / FS) {
+        host_render(buf, 1024);
+        r = rms(buf, 1024);
+        lvl_lo = r < lvl_lo ? r : lvl_lo;
+        lvl_hi = r > lvl_hi ? r : lvl_hi;
+    }
+}
+
+static void lfo(void)
+{
+    int32_t base;
+    uint32_t i, k, n, lo, hi;
+    fresh();
+    snappy();                                           /* HUM an octave up: 261.63 Hz */
+    cur.v[V_LRATE] = 40;                                /* 0.02 Hz * 2^5 = 0.64 Hz */
+    cur.v[V_LTARGET] = LT_PITCH;
+    host_midi(0x90, 60, 100);
+    host_render(buf, 4096);
+    pitch_range(261.63, 2);
+    check("LFO DEPTH 0: the pitch stands", pitch_hi - pitch_lo < 8);
+    base = max_step(buf, 2048);
+    cur.v[V_LDEPTH] = 50;                               /* a quarter of an octave each way */
+    pitch_range(261.63, 4);
+    check("LFO to PITCH, 50 %: 300 cents each way", fabs(pitch_hi - 300) < 20 && fabs(pitch_lo + 300) < 20);
+    for (n = i = 0, k = snd.lfo_ph; i < FS * 10u / CTL; i++) {
+        host_render(buf, CTL);
+        n += snd.lfo_ph < k;
+        k = snd.lfo_ph;
+    }
+    check("RATE: 0.64 Hz, six or seven periods in 10 s", n == 6u || n == 7u);
+    cur.v[V_LTARGET] = LT_LEVEL;
+    cur.v[V_LDEPTH] = 0;
+    host_render(buf, 4096);
+    level_range(2);
+    check("LFO to LEVEL, 0 %: steady", lvl_lo > lvl_hi * 0.9);
+    cur.v[V_LDEPTH] = 100;
+    level_range(2);
+    check("LFO to LEVEL, 100 %: down to silence and back", lvl_lo < lvl_hi * 0.05);
+    cur.v[V_LTARGET] = LT_FILTER;
+    cur.v[V_CUTOFF] = 30;
+    level_range(4);
+    check("LFO to FILTER: the hum opens and closes", lvl_lo < lvl_hi * 0.4);
+    quiet();
+    for (k = 0; k < 3u; k++) {                          /* every shape: its range, and no jump (saw-toothed code would) */
+        int32_t last, st = 0, mn = 0, mx = 0;
+        cur.v[V_LSHAPE] = (int16_t)k;
+        cur.v[V_LRATE] = 48;                            /* 1.28 Hz: a full swing in 0.39 s, 540 blocks: ~190 a block */
+        host_render(buf, CTL);
+        last = snd.lfo;
+        for (i = 0; i < 30u * FS / CTL; i++) {
+            host_render(buf, CTL);
+            st = abs(snd.lfo - last) > st ? abs(snd.lfo - last) : st;
+            last = snd.lfo;
+            mn = last < mn ? last : mn;
+            mx = last > mx ? last : mx;
+        }
+        check(L_SHAPE[k], st < 260 && mn < -26000 && mx > 26000 && mn >= -32768 && mx <= 32767);
+    }
+    cur.v[V_LSHAPE] = 0;                                /* START: the region moves, the sound does not click */
+    cur.v[V_CUTOFF] = 100;
+    cur.v[V_LTARGET] = LT_START;
+    cur.v[V_LRATE] = 72;
+    cur.v[V_START] = 50;
+    cur.v[V_LOOP] = 20;
+    for (k = 0; k < NMODE - 1u; k++) {
+        int32_t m = 0;
+        cur.v[V_MODE] = (int16_t)k;
+        host_midi(0x90, 60, 100);
+        lo = ~0u;
+        hi = 0;
+        for (i = 0; i < 400u; i++) {
+            const voice_t *v = &snd.v[snd.newest];
+            int32_t s;
+            host_render(buf, 512);
+            s = max_step(buf, 512);
+            m = s > m ? s : m;
+            lo = v->start < lo ? v->start : lo;
+            hi = v->start > hi ? v->start : hi;
+        }
+        check(k ? "LFO to START, ping-pong: over the sample, no click" : "LFO to START, forward: over the sample, no click",
+              lo < SMP[0].len / 10u && hi > SMP[0].len * 85u / 100u && m < base * 4);
+        quiet();
+    }
+}
+
+static double side_rms(uint32_t frames)                 /* left minus right */
+{
+    double s = 0;
+    uint32_t i;
+    for (i = 0; i < frames; i++)
+        s += pow(buf[2u * i] - buf[2u * i + 1u], 2);
+    return sqrt(s / frames);
+}
+
+static void chorus_test(void)
+{
+    double dry;
+    int32_t st, m = 0;
+    uint32_t i;
+    fresh();
+    snappy();
+    cur_smp = 1;                                        /* NOISE */
+    host_midi(0x90, 60, 100);
+    host_render(buf, 4096);
+    host_render(buf, 44032);
+    dry = rms(buf, 44032);
+    check("CHORUS 0: mono", side_rms(44032) == 0);
+    cur.v[V_CHORUS] = 100;
+    host_render(buf, 8192);
+    host_render(buf, 44032);
+    check("CHORUS 100: stereo", side_rms(44032) > dry * 0.3);
+    check("... about as loud as without", rms(buf, 44032) > dry * 0.5 && rms(buf, 44032) < dry * 1.1);
+    cur.v[V_WIDTH] = 0;
+    host_render(buf, 8192);
+    host_render(buf, 44032);
+    check("WIDTH 0: mono again", side_rms(44032) <= 1.0);
+    quiet();
+    cur_smp = 0;                                        /* HUM: what is turned must not click */
+    cur.v[V_WIDTH] = 100;
+    cur.v[V_CHORUS] = 0;
+    host_midi(0x90, 60, 100);
+    host_render(buf, 8192);
+    st = max_step(buf, 8192);
+    for (i = 0; i < 300u; i++) {
+        int32_t s;
+        cur.v[V_CHORUS] = (int16_t)(i * 37u % 101u);
+        cur.v[V_CRATE] = (int16_t)(i * 29u % 73u);
+        cur.v[V_CDEPTH] = (int16_t)(i * 53u % 101u);
+        cur.v[V_WIDTH] = (int16_t)(i * 71u % 101u);
+        host_render(buf, 512);
+        s = max_step(buf, 512);
+        m = s > m ? s : m;
+    }
+    check("the chorus's knobs turned under a note: no click", m < st * 2);
+    cur.v[V_CHORUS] = 100;                              /* fast and deep: the detuning stays small */
+    cur.v[V_CRATE] = 72;
+    cur.v[V_CDEPTH] = 100;
+    {
+        int32_t prev, most = 0;
+        host_render(buf, 8192);
+        for (i = 0, prev = snd.cho_dl; i < 2000u; i++) {
+            host_render(buf, CTL);
+            most = abs(snd.cho_dl - prev) > most ? abs(snd.cho_dl - prev) : most;
+            prev = snd.cho_dl;
+        }
+        check("RATE and DEPTH at their most: 2..3.3 % of detuning", most > 0.02 * 256 * CTL && most < 0.033 * 256 * CTL);
+    }
+    fm1_in.notes = 0;
+    host_midi(0x80, 60, 0);
+    host_render(buf, 2048);
+    host_render(buf, 1024);
+    check("released: the chorus ends in exact silence", peak(buf, 1024) == 0);
+    host_midi(0x90, 60, 100);
+    host_render(buf, 4096);
+    app_audio_stop();
+    host_render(buf, 1024);
+    check("app_audio_stop: the chorus silent at once too", peak(buf, 1024) == 0);
+}
+
+static void scales(void)
+{
+    static const uint8_t MAJ[7] = {0, 2, 4, 5, 7, 9, 11};
+    uint32_t s, r, i, j;
+    int ok = 1;
+    int32_t n;
+    fresh();
+    snappy();
+    for (s = 0; s < 5u; s++)
+        for (r = 0; r < 12u; r++)
+            for (n = 0; n < 128; n++) {
+                int32_t q;
+                cur.v[V_SCALE] = (int16_t)s;
+                cur.v[V_ROOT] = (int16_t)r;
+                q = scale_note(n);
+                ok &= q >= 0 && ((SCALE[s] >> ((uint32_t)(q + 12 - (int32_t)r) % 12u)) & 1u) && (q <= n ? n - q < 3 : n < 3);
+                ok &= s || q == n;
+            }
+    check("every scale and root: a key gives a scale note at or just below it", ok);
+    cur.v[V_SCALE] = 1;                                 /* D major */
+    cur.v[V_ROOT] = 2;
+    ok = 1;
+    for (i = 0; i < 27u; i++) {
+        uint32_t in = 0;
+        fm1_in.notes = 1u << i;
+        host_render(buf, 1024);
+        for (j = 0; j < 7u; j++)
+            in |= (snd.v[snd.newest].note + 10u) % 12u == MAJ[j];
+        ok &= in && gates() == 1u;
+        fm1_in.notes = 0;
+        host_render(buf, 1024);
+        ok &= gates() == 0u;
+    }
+    check("D major on the keys: only its notes, each one ends", ok);
+    fm1_in.notes = 1u << 1;                             /* F# and G: 54, 55; G# (56) gives G too */
+    host_render(buf, 64);
+    fm1_in.notes = 1u << 2;
+    host_render(buf, 64);
+    fm1_in.notes = 1u << 2 | 1u << 3;
+    host_render(buf, 1024);
+    check("two keys on one note: one voice", gates() == 1u && snd.v[snd.newest].note == 55u);
+    fm1_in.notes = 1u << 3;
+    host_render(buf, 1024);
+    check("... that goes on until the last one is up", gates() == 1u);
+    fm1_in.notes = 0;
+    host_render(buf, 1024);
+    check("... and ends then", gates() == 0u);
+    host_midi(0x90, 56, 100);
+    host_render(buf, 64);
+    check("MIDI notes play as sent", snd.v[snd.newest].note == 56u);
+    host_midi(0x80, 56, 0);
+    press(B_REC);
+    key(3);
+    check("step entry stores what sounded", cur.step[0].n == 1u && cur.step[0].note[0] == 55u);
+}
+
 static void sound(void)
 {
     double f;
@@ -745,6 +980,9 @@ int main(void)
     envelope();
     filter();
     loops();
+    lfo();
+    chorus_test();
+    scales();
     puts(failed ? "APP TEST FAILED" : "app test passed");
     return failed ? 1 : 0;
 }

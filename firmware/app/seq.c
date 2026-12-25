@@ -44,7 +44,7 @@ static void rec_keys(uint32_t pressed, uint32_t held, int32_t base)   /* main lo
 {
     uint32_t k, j;
     for (k = 0; k < 27u; k++) {
-        int32_t note = base + (int32_t)k;
+        int32_t note = scale_note(base + (int32_t)k);
         if (!((pressed >> k) & 1u) || rec.n >= CHORD || note < 0 || note > 127)
             continue;
         for (j = 0; j < rec.n && rec.note[j] != note; j++)

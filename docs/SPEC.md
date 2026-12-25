@@ -75,7 +75,12 @@ The name DERIVA and the version for about a second.
 - In so far: the author's first ten recordings, HD01..HD10 (0.04..0.59 s, 2.7 s together, all at root C4, CC BY-SA 4.0),
   after four generated placeholder textures (HUM, NOISE, WIND, BELLS: 5 s), which go when enough recordings are there.
 - Ranges: attack and decay 2 ms..10 s, release 5 ms..20 s, LFO 0.02..10 Hz, tune +-24 semitones, fine +-50 cents.
-- Effect: stereo chorus on the mix (delay lines in the pool). No other effects.
+- LFO: one per preset, always running. Sine, triangle or random (drifts to a new value every period). DEPTH 100 % is half
+  the sample each way for the start, half the filter's dial (~4 octaves), an octave each way for the pitch (depth squared:
+  10 % is 12 cents), down to silence for the level. A moved start is heard when the loop comes round.
+- Effect: stereo chorus on the mix, two taps swept against each other around 12 ms; at most half wet; the sweep narrows
+  at high rates so the detuning stays below 3 %. No other effects.
+- Scale: the keys (and step entry) give the scale note at or just below the key; MIDI notes play as sent.
 - Fixed point only; the load on the unit should stay well below 85 % with 8 voices. If it does not, voices are reduced
   before features.
 
@@ -119,6 +124,6 @@ samples in one preset.
    shown but not heard yet says SOON.
 2. Done: envelope and filter; the crossfade at the loop.
 3. The remaining recordings; the placeholders out.
-4. Chorus and LFO; scales.
+4. Done: chorus and LFO; scales.
 5. The sequencer.
 6. Polish, load and memory measurements, first install with recovery hardware at hand.

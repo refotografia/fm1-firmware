@@ -63,7 +63,24 @@ static uint8_t cur_smp;                          /* cur's sample: index into SMP
 static uint8_t dirty;                            /* edits not saved */
 static uint8_t smp_missing;                      /* the preset's sample is not in this build: the first one plays */
 
+static const uint16_t SCALE[5] = {0xFFF, 0xAB5, 0x5AD, 0x295, 0x555};   /* bit n = n semitones above the root */
+
 static int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* a key's note in the preset's scale: itself, or the next scale note below (none below 0: above) */
+static int32_t scale_note(int32_t note)
+{
+    uint32_t m = SCALE[cur.v[V_SCALE]];
+    int32_t up = 12 - cur.v[V_ROOT], n = note;
+    if (note < 0 || note > 127)
+        return note;                             /* (off the keyboard: the caller drops it) */
+    while (n >= 0 && !((m >> ((uint32_t)(n + up) % 12u)) & 1u))
+        n--;
+    if (n < 0)
+        for (n = note; !((m >> ((uint32_t)(n + up) % 12u)) & 1u); n++)
+            ;
+    return n;
+}
 
 static void preset_default(preset_t *p)
 {

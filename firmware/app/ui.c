@@ -26,9 +26,7 @@ static const struct { const char *name; uint8_t btn, v[4]; } PAGE[NPAGE] = {   /
     [PG_SAVE] = {"SAVE", B_SAVE, {NONE, NONE, NONE, NONE}},
 };
 #define BIT(v) (1u << (v))
-#define SOON_V (BIT(V_CHORUS) | BIT(V_CRATE) | BIT(V_CDEPTH) | BIT(V_WIDTH) | BIT(V_LRATE) | \
-                BIT(V_LDEPTH) | BIT(V_LSHAPE) | BIT(V_LTARGET) | BIT(V_SCALE) | BIT(V_ROOT) | BIT(V_GATE) | BIT(V_SWING))
-static const uint16_t SCALE[5] = {0xFFF, 0xAB5, 0x5AD, 0x295, 0x555};   /* bit n = n semitones above the root */
+#define SOON_V (BIT(V_GATE) | BIT(V_SWING))
 
 static struct {
     uint8_t page, back, slot, slot_used, splash;
@@ -103,8 +101,10 @@ static int32_t lfo_at(uint32_t x, uint32_t shape)        /* -32 .. 32 over 64 st
 {
     static const int8_t RND[8] = {10, -24, 30, -6, 18, -30, 4, 26};
     int32_t p = (int32_t)(x & 63u), q = p & 31, s;
-    if (shape == 2u)
-        return RND[x / 32u & 7u];
+    if (shape == 2u) {
+        int32_t a = RND[x / 32u & 7u], b = RND[(x / 32u + 1u) & 7u];
+        return a + (b - a) * (int32_t)(x & 31u) / 32;
+    }
     if (shape == 1u)
         return p < 16 ? 2 * p : p < 48 ? 64 - 2 * p : 2 * p - 128;
     s = q * (32 - q) / 8;                        /* a parabola a half: near enough to a sine to look at */

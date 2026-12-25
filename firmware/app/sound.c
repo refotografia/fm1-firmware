@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Guilherme Maranhão */
 /* The sound (audio ISR): keys and MIDI to eight sample voices, HOLD, the mix. A voice reads its sample with linear
  * interpolation through the preset's start / loop region, forward (the end crossfaded into the beginning), ping-pong
- * or once, then its filter and its envelope. The LFO and the chorus come with their milestone (docs/SPEC.md).
+ * or once, then its filter and its envelope. One LFO for all voices; the mix goes through a stereo chorus.
  *
  * Main loop -> ISR: the volatile fields of snd, and the parameters in cur (single values, read once a block). */
 #define NVOICE 8u
@@ -14,6 +14,10 @@ _Static_assert(CTL == 32, "voice_render's gain steps assume 32 frames");
 #define LOOP_MIN 256u                            /* samples: longer than one step at INC_MAX */
 #define INC_MAX (16u << 16)
 enum { SRC_KEY, SRC_MIDI };
+enum { LT_START, LT_FILTER, LT_PITCH, LT_LEVEL };    /* L_TARGET */
+#define CHO_N 2048u                              /* the chorus's delay line, frames (a power of two) */
+#define CHO_MID (530 << 8)                       /* its middle delay, 12 ms, Q8 */
+#define CHO_SWEEP (220 << 8)                     /* the widest sweep each way, 5 ms */
 
 typedef struct {
     uint8_t on, down, latched, gate;             /* sounding; its key is down; kept by HOLD; gate = down or latched */
@@ -34,7 +38,11 @@ static struct {
     uint8_t hold_was;
     uint32_t att, dec, rel, sus;                 /* the envelope, per block (env_set) */
     int32_t cut, a1, a2, a3, fin;                /* the filter (filter_set) */
-    uint8_t cut_set;
+    uint8_t cut_set, cho_set;
+    uint32_t lfo_ph, lfo_rnd, cho_ph, cho_w;     /* phases, a period 2^32; the random generator; the line's write place */
+    int32_t lfo_a, lfo_b;                        /* RANDOM: from one value to the next */
+    int32_t lfo;                                 /* this block's LFO times DEPTH, Q15 */
+    int32_t cho_amt, cho_wid, cho_swp, cho_dl, cho_dr;   /* the chorus, gliding: Q14, Q14, Q8 frames; the two delays */
     int32_t level, declick;                      /* the smoothed output level (Q15); a stolen voice's step, fading */
     volatile uint8_t hold, stop_req, off_req;    /* HOLD on; silence now; release everything */
     volatile uint8_t keys_off;                   /* the keys select steps: new presses play nothing */
@@ -47,18 +55,52 @@ static struct {
 static const uint32_t RATIO[13] = {65536, 69433, 73562, 77936, 82570, 87480, 92682, 98193, 104032, 110218, 116772,
                                    123715, 131072};              /* 2^(i/12), Q16 */
 
-static uint32_t note_inc(uint32_t note, const smp_t *s)          /* with the preset's tuning */
+static int32_t cho_line[CHO_N] __attribute__((section(".pool")));
+
+static uint32_t rate_inc(int32_t x)              /* a RATE's phase step a block: 0.02 Hz * 2^(x / 8) */
 {
-    int32_t semi = (int32_t)note - s->root + cur.v[V_TUNE], cents = cur.v[V_FINE], oct;
-    uint32_t r;
-    if (cents < 0) {
-        semi--;
-        cents += 100;
+    return (62330u * EXP8[x & 7] >> 10) << (x >> 3);
+}
+
+static int32_t sine(uint32_t ph)                 /* Q15 */
+{
+    int32_t a = SINE[ph >> 24], b = SINE[(ph >> 24) + 1u];
+    return a + ((b - a) * (int32_t)((ph >> 16) & 255u) >> 8);
+}
+
+static __attribute__((noinline)) void lfo_tick(void)     /* once a block: it runs on, whatever is played */
+{
+    uint32_t ph = snd.lfo_ph + rate_inc(cur.v[V_LRATE]);
+    int32_t p, x;
+    if (ph < snd.lfo_ph) {                       /* RANDOM drifts to a new value every period */
+        snd.lfo_rnd = snd.lfo_rnd * 1664525u + 1013904223u;
+        snd.lfo_a = snd.lfo_b;
+        snd.lfo_b = (int32_t)(snd.lfo_rnd >> 16) - 32768;
     }
-    semi += 120;                                 /* (note 0, root 127, tune -24: above -152 - 1) */
-    if (semi < 0)
-        semi = 0;
-    oct = semi / 12 - 10;
+    snd.lfo_ph = ph;
+    p = (int32_t)(ph >> 16);
+    if (cur.v[V_LSHAPE] == 0)
+        x = sine(ph);
+    else if (cur.v[V_LSHAPE] == 1)
+        x = p < 16384 ? 2 * p : p < 49152 ? 65536 - 2 * p : 2 * p - 131072;
+    else
+        x = snd.lfo_a + ((snd.lfo_b - snd.lfo_a) / 2 * (p >> 2) >> 13);
+    x = x > 32767 ? 32767 : x;
+    snd.lfo = x * cur.v[V_LDEPTH] / 100;
+}
+
+static int32_t lfo_to(int32_t target) { return cur.v[V_LTARGET] == target ? snd.lfo : 0; }
+
+static uint32_t note_inc(uint32_t note, const smp_t *s)          /* with the preset's tuning and the LFO */
+{
+    int32_t cents = ((int32_t)note - s->root + cur.v[V_TUNE]) * 100 + cur.v[V_FINE], semi, oct;
+    uint32_t r;
+    /* PITCH: DEPTH squared, up to an octave each way (10 %: 12 cents, a slow detune) */
+    cents += lfo_to(LT_PITCH) * cur.v[V_LDEPTH] / 100 * 1200 / 32768;
+    cents += 16800;                              /* (note 0, root 127, tune -24, the LFO's octave: 450 left) */
+    semi = cents / 100;
+    cents -= semi * 100;
+    oct = semi / 12 - 14;
     r = RATIO[semi % 12];
     r += (RATIO[semi % 12 + 1] - r) * (uint32_t)cents / 100u;
     r >>= 1;                                     /* the samples run at half the output's rate */
@@ -70,7 +112,13 @@ static uint32_t note_inc(uint32_t note, const smp_t *s)          /* with the pre
 
 static void voice_region(voice_t *v)             /* the preset's start and loop, for a voice of the preset's sample */
 {
-    uint32_t len = SMP[v->smp].len, start = len / 100u * (uint32_t)cur.v[V_START], n;
+    uint32_t len = SMP[v->smp].len, start, n;
+    int32_t at = cur.v[V_START] * 32768 / 100 + lfo_to(LT_START) / 2;     /* the LFO: up to half the sample each way */
+    int fading = v->fade && v->pos >= (int32_t)(v->end - v->fade) && v->pos < (int32_t)v->end;
+    if (fading && v->mode == (uint8_t)cur.v[V_MODE])
+        return;                                  /* in the crossfade: finish it, move after */
+    at = clampi(at, 0, 32440);                   /* (99 %) */
+    start = (uint32_t)((uint64_t)len * (uint32_t)at >> 15);
     n = (len - start) / 100u * (uint32_t)cur.v[V_LOOP];
     if (cur.v[V_LOOP] == 100)
         n = len - start;                         /* (all of it: the made loops are seamless only whole) */
@@ -91,7 +139,8 @@ static void voice_region(voice_t *v)             /* the preset's start and loop,
         v->fade = 1u << l;
         v->fsh = (uint8_t)(15u - l);
     }
-    v->jump = 1;                                 /* the voice may land in the middle of a fade */
+    if (fading || v->pos >= (int32_t)(v->end - v->fade))
+        v->jump = 1;                             /* out of a fade, into the middle of one, or past the end */
 }
 
 static void voice_gate(voice_t *v) { v->gate = v->down | v->latched; }
@@ -179,11 +228,14 @@ static __attribute__((noinline)) void snd_keys(uint32_t keys)
     uint32_t ch = keys ^ snd.keys, k;
     snd.keys = keys;
     for (k = 0; k < 27u; k++) {
-        int32_t note = KEY0 + (int32_t)k + 12 * snd.oct;
+        int32_t note = scale_note(KEY0 + (int32_t)k + 12 * snd.oct);
         if (!((ch >> k) & 1u))
             continue;
         if (!((keys >> k) & 1u)) {
-            if (snd.keynote[k] < 128u)
+            uint32_t j = 0;                      /* (two keys on one note of the scale: the last one up ends it) */
+            while (j < 27u && !(((keys >> j) & 1u) && snd.keynote[j] == snd.keynote[k]))
+                j++;
+            if (snd.keynote[k] < 128u && j == 27u)
                 note_off(snd.keynote[k], SRC_KEY);
         } else if (snd.keys_off || note < 0 || note > 127)
             snd.keynote[k] = 255;
@@ -212,6 +264,8 @@ static __attribute__((noinline)) void snd_requests(void)
         for (i = 0; i < NVOICE; i++)
             snd.v[i].on = snd.v[i].gate = 0;
         snd.declick = 0;
+        for (i = 0; i < CHO_N; i++)              /* (8 KB, once: an update or UBOOT follows) */
+            cho_line[i] = 0;
     }
 }
 
@@ -219,7 +273,8 @@ static __attribute__((noinline)) void snd_requests(void)
  * coefficients shared and made once a block. Signals carry 8 bits below Q15 in it; coefficients are Q31. */
 static __attribute__((noinline)) void filter_set(void)
 {
-    uint32_t want = (uint32_t)cur.v[V_CUTOFF] * 256u, res = (uint32_t)cur.v[V_RESO], i, g, k, d, a1, a2;
+    /* the LFO: up to 50 % of the dial each way, ~4 octaves */
+    uint32_t want = (uint32_t)clampi(cur.v[V_CUTOFF] * 256 + lfo_to(LT_FILTER) * 100 / 256, 0, 25600), res = (uint32_t)cur.v[V_RESO], i, g, k, d, a1, a2;
     snd.cut = snd.cut_set ? snd.cut + ((int32_t)want - snd.cut) / 8 : (int32_t)want;     /* glides: no steps */
     snd.cut_set = 1;
     i = (uint32_t)snd.cut >> 8;
@@ -280,6 +335,8 @@ static __attribute__((noinline)) void voice_render(voice_t *v, int32_t *mix, uin
         v->back = 0;
         jump = 1;
     }
+    if (pos < start)                             /* START moved past it: a ping-pong on its way back turns here */
+        v->back = 0;
     env_tick(v);
     e = (int32_t)(v->env >> 9);                  /* Q15 */
     v->gain = e * e >> 15;
@@ -349,11 +406,71 @@ static __attribute__((noinline)) void voice_render(voice_t *v, int32_t *mix, uin
         v->on = 0;
 }
 
+static int32_t glide(int32_t now, int32_t to)    /* an eighth of the way a block, there exactly in the end */
+{
+    int32_t d = to - now;
+    return d > -8 && d < 8 ? to : now + d / 8;
+}
+
+/* a delay of f frames (Q8) back from frame w */
+static inline int32_t cho_tap(uint32_t w, int32_t f)
+{
+    int32_t a = cho_line[(w - (uint32_t)(f >> 8)) & (CHO_N - 1u)], b = cho_line[(w - (uint32_t)(f >> 8) - 1u) & (CHO_N - 1u)];
+    return a + (b - a) * (f & 255) / 256;
+}
+
+/* The chorus: the mix into a delay line, two taps swept against each other, left and right. The sweep narrows as RATE
+ * rises, so the detuning stays below 3 %. CHORUS fades the dry sound down to half and the taps up to half; WIDTH 0
+ * gives both sides both taps. No feedback: silence in, silence out 17 ms later. s: n (CTL) frames, out: stereo */
+static __attribute__((noinline)) void chorus(const int32_t *s, int32_t *out, uint32_t n)
+{
+    int32_t to_amt = cur.v[V_CHORUS] * 16384 / 100, to_wid = cur.v[V_WIDTH] * 16384 / 100;
+    int32_t most = (int32_t)(21000u / exp8(2, (uint32_t)cur.v[V_CRATE])) << 8;           /* (exp8: 1/100 Hz) */
+    int32_t swp = (most < CHO_SWEEP ? most : CHO_SWEEP) / 100 * cur.v[V_CDEPTH], amt, wid, dl, dr, sl, sr, da, m;
+    uint32_t w = snd.cho_w, i;
+    if (!snd.cho_set) {                          /* the first block after power-on starts where the preset says */
+        snd.cho_set = 1;
+        snd.cho_amt = to_amt;
+        snd.cho_wid = to_wid;
+        snd.cho_swp = swp;
+        snd.cho_dl = snd.cho_dr = CHO_MID;
+    }
+    wid = snd.cho_wid = glide(snd.cho_wid, to_wid);
+    snd.cho_swp = glide(snd.cho_swp, swp);
+    snd.cho_ph += rate_inc(cur.v[V_CRATE]);
+    m = (int32_t)((int64_t)snd.cho_swp * sine(snd.cho_ph) >> 15);
+    amt = snd.cho_amt * (int32_t)CTL;            /* over the block, in 32 steps: 5 more bits */
+    dl = snd.cho_dl * (int32_t)CTL;
+    dr = snd.cho_dr * (int32_t)CTL;
+    da = glide(snd.cho_amt, to_amt) - snd.cho_amt;
+    sl = CHO_MID + m - snd.cho_dl;
+    sr = CHO_MID - m - snd.cho_dr;
+    for (i = 0; i < n; i++, w++) {
+        int32_t l, r, dry, mid, side, q;
+        cho_line[w & (CHO_N - 1u)] = s[i];
+        dl += sl;
+        dr += sr;
+        amt += da;
+        q = amt >> 5;                            /* 0 .. 16384: half and half */
+        l = cho_tap(w, dl >> 5);
+        r = cho_tap(w, dr >> 5);
+        mid = (l + r) / 2;
+        side = (l - r) / 2 * wid / 16384;
+        dry = s[i] - s[i] / 2 * q / 16384;
+        out[2u * i] = dry + (mid + side) / 2 * q / 16384;
+        out[2u * i + 1u] = dry + (mid - side) / 2 * q / 16384;
+    }
+    snd.cho_w = w;
+    snd.cho_amt += da;
+    snd.cho_dl += sl;
+    snd.cho_dr += sr;
+}
+
 static void app_audio(int32_t *out, uint32_t n)
 {
     static int32_t mix[CTL];
     uint32_t pkt, i, k, keys = fm1_in.notes, lit = 0;
-    int32_t want, step, level, low = KEY0 + 12 * snd.oct;
+    int32_t want, step, level, trem, low = KEY0 + 12 * snd.oct;
     while (midi_in_take(&pkt, 0))
         snd_midi(pkt);
     if (keys != snd.keys)
@@ -361,6 +478,7 @@ static void app_audio(int32_t *out, uint32_t n)
     if (snd.off_req | snd.stop_req | (snd.hold ^ snd.hold_was))
         snd_requests();
     seq_tick(n);
+    lfo_tick();
     filter_set();
     env_set();
     for (i = 0; i < n; i++)
@@ -378,18 +496,23 @@ static void app_audio(int32_t *out, uint32_t n)
             lit |= 1u << (v->note - low);
     }
     snd.lit = lit;
-    want = cur.v[V_LEVEL] * 327 * snd.master >> 10;
+    trem = cur.v[V_LTARGET] == LT_LEVEL ? 32768 - (cur.v[V_LDEPTH] * 32768 / 100 + snd.lfo) / 2 : 32768;
+    want = (cur.v[V_LEVEL] * 327 * snd.master >> 10) * trem >> 15;       /* LEVEL: down by DEPTH and back */
     step = (want - snd.level) / (int32_t)CTL;
     level = snd.level;
     for (i = 0; i < n; i++) {
         int32_t s = mix[i] + snd.declick;
         snd.declick -= snd.declick / 64 + (snd.declick > 0) - (snd.declick < 0);     /* ~1.5 ms; reaches 0 */
+        mix[i] = s > 65535 ? 65535 : s < -65535 ? -65535 : s;
+    }
+    chorus(mix, out, n);
+    for (i = 0; i < n; i++) {
+        int32_t l, r;
         level += step;
-        s = s > 65535 ? 65535 : s < -65535 ? -65535 : s;
-        s = s * (level >> 1) / 16384;
-        s = s > 32767 ? 32767 : s < -32767 ? -32767 : s;
-        out[2u * i] = s;
-        out[2u * i + 1u] = s;
+        l = out[2u * i] * (level >> 1) / 16384;
+        r = out[2u * i + 1u] * (level >> 1) / 16384;
+        out[2u * i] = l > 32767 ? 32767 : l < -32767 ? -32767 : l;
+        out[2u * i + 1u] = r > 32767 ? 32767 : r < -32767 ? -32767 : r;
     }
     snd.level = step ? level : want;
 }
