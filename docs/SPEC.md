@@ -1,11 +1,11 @@
-# DERIVA: specification
+# fm1-firmware-thing: specification
 
 ## What it is
 
-DERIVA is a texture and drone sampler for the M-VAVE FM-1. It plays short recordings built into the firmware as
-pitched, looping sounds, up to 8 at once. Notes can be latched to build layers of drone, shaped with a filter, an
+fm1-firmware-thing (fft for short) is a texture and drone sampler for the M-VAVE FM-1. It plays short recordings
+built into the firmware as pitched, looping sounds, up to 8 at once. Notes can be latched to build layers of drone, shaped with a filter, an
 envelope, an LFO and a stereo chorus. A 16-step sequencer, stored with each preset, plays chords under the hands.
-The recordings are the author's own WAV files. The FM-1 has no audio input: DERIVA plays samples, it does not record.
+The recordings are the author's own WAV files. The FM-1 has no audio input: fft plays samples, it does not record.
 
 ## Controls
 
@@ -48,7 +48,7 @@ A thin line shows the play position of the newest voice (a few updates a second:
 
 ### FX, ENV, LFO, EDIT, SCL, GLO
 A drawing of what the page shapes in place of the waveform: the envelope's curve, the LFO's shape, the filter's curve,
-the scale's notes. FX and GLO show larger values; GLO also the audio load and the version.
+the scale's notes. FX and GLO show larger values; GLO also the audio load, the short name (fft) and the version.
 
 ### SEQ
 Two rows of 8 step cells: empty, note, tie; the cursor framed, the playing step lit. Under them the notes of the
@@ -58,7 +58,7 @@ cursor's step by name.
 The target slot, whether it is used, and the result: SAVED or SAVE FAILED.
 
 ### Start
-The name DERIVA and the version for about a second.
+The name fm1-firmware-thing and the version for about a second.
 
 ## Sound
 

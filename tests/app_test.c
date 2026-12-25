@@ -101,8 +101,9 @@ static void screen(void)
     host_frame();
     check("boot: the name drawn", ink_rows(92, 145) > 20u && ink_rows(0, 80) == 0u);
     for (; *c; c++)
-        all &= glyph_at(&AF_L, (uint8_t)*c) >= 0;
-    check("boot: every character of APP_NAME is in the large font", all);
+        all &= glyph_at(&AF_M, (uint8_t)*c) >= 0;
+    check("boot: every character of APP_NAME is in its font", all);
+    check("... and the name fits the screen", text_w(&AF_M, APP_NAME) <= 232);
     shot("boot");
     for (i = 0; i < 70u; i++)
         host_frame();

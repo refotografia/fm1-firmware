@@ -1,6 +1,6 @@
 {
-  "name": "DERIVA",
-  "title": "Deriva",
+  "name": "fm1-firmware-thing",
+  "title": "fm1-firmware-thing",
   "description": "An eight-voice texture and drone sampler with chorus and a 16-step sequencer.",
   "kind": "sampler",
   "version": "0.1",

@@ -1,4 +1,4 @@
-# Deriva
+# fm1-firmware-thing
 
 An eight-voice texture and drone sampler with chorus and a 16-step sequencer.
 

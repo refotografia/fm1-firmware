@@ -248,7 +248,7 @@ static void draw_mid(void)
         cv_text_in(0, 76, 240, &AF_S, UI_PALETTES[set.g[G_PALETTE]].name, T_TEXT, T_BG);
         load_text(c);
         cv_text_in(0, 96, 240, &AF_S, c, ui.load >> 16 ? T_REC : T_MID, T_BG);
-        cv_text_r(234, 0, &AF_S, APP_NAME " " APP_VERSION, T_MID, T_BG);
+        cv_text_r(234, 0, &AF_S, APP_SHORT " " APP_VERSION, T_MID, T_BG);
         break;
     case PG_SEQ: draw_steps(); break;
     case PG_SAVE: draw_save(); break;
@@ -312,7 +312,7 @@ static void ui_draw(void)
     }
     if (ui.splash) {
         if (!ui.sig[0]) {
-            draw_text_line(0, 92, 240, &AF_L, APP_NAME, T_TEXT, T_BG, 1);
+            draw_text_line(0, 98, 240, &AF_M, APP_NAME, T_TEXT, T_BG, 1);
             draw_text_line(0, 128, 240, &AF_S, APP_VERSION, T_MID, T_BG, 1);
             ui.sig[0] = 1;
         }

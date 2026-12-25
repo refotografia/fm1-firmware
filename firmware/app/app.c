@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Guilherme Maranhão */
-/* Deriva: a texture and drone sampler (docs/SPEC.md). This file holds the app contract's main-loop side (app.h): boot,
+/* fm1-firmware-thing: a texture and drone sampler (docs/SPEC.md). This file holds the app contract's main-loop side (app.h): boot,
  * the controls, the LEDs; the parts are data.c (presets), seq.c (the pattern), sound.c (the audio ISR), ui.c (the
  * screens), included below in dependency order. */
 #ifndef APP_NAME
-#define APP_NAME "DERIVA"
+#define APP_NAME "fm1-firmware-thing"
 #endif
+#define APP_SHORT "fft"          /* where the whole name does not fit */
 #ifndef APP_VERSION
 #define APP_VERSION "v0.1"       /* build.py --release X.Y */
 #endif
@@ -198,4 +199,4 @@ static void app_frame(void)
     ui_draw();
 }
 
-static const char *app_fault_name(void) { return APP_NAME " CRASH"; }
+static const char *app_fault_name(void) { return APP_SHORT " CRASH"; }
