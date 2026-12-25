@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Guilherme Maranhão */
 /* The screens (main loop). Four strips, each drawn only when its signature changes: the header (preset, sample, HOLD
- * PLAY REC), the middle (what the page shapes), the play position under the waveform, the four knobs. A parameter
- * that is stored and shown but not heard yet says SOON under its value: take it out of SOON_V when it sounds. */
+ * PLAY REC), the middle (what the page shapes), the play position under the waveform, the four knobs. */
 enum { PG_HOME, PG_FX, PG_ENV, PG_LFO, PG_EDIT, PG_SCL, PG_GLO, PG_SEQ, PG_SAVE, NPAGE };
 #define NONE 255u
 #define SPLASH_MS 1000u
@@ -25,8 +24,6 @@ static const struct { const char *name; uint8_t btn, v[4]; } PAGE[NPAGE] = {   /
     [PG_SEQ] = {"SEQUENCE", B_SEQ, {V_TEMPO, V_GATE, V_SWING, V_LENGTH}},
     [PG_SAVE] = {"SAVE", B_SAVE, {NONE, NONE, NONE, NONE}},
 };
-#define BIT(v) (1u << (v))
-#define SOON_V (BIT(V_GATE) | BIT(V_SWING))
 
 static struct {
     uint8_t page, back, slot, slot_used, splash;
@@ -199,15 +196,10 @@ static void draw_save(void)
 static void draw_mid(void)
 {
     char a[12], b[12];
-    uint32_t k, soon = 0;
     cv_begin(240, MID_H, T_BG);
     cv_text(6, 0, &AF_S, PAGE[ui.page].name, T_MID);
-    if (ui.page != PG_GLO)
-        for (k = 0; k < 4u; k++)
-            soon |= PAGE[ui.page].v[k] != NONE && ((SOON_V >> PAGE[ui.page].v[k]) & 1u);
     switch (ui.page) {
     case PG_HOME:
-        soon = 0;
         cv_text_r(234, 0, &AF_S, L_MODE[cur.v[V_MODE]], T_MID, T_BG);
         draw_wave();
         break;
@@ -229,8 +221,6 @@ static void draw_mid(void)
     case PG_SEQ: draw_steps(); break;
     case PG_SAVE: draw_save(); break;
     }
-    if (soon)
-        cv_text_r(234, 0, &AF_S, "SOUND SOON", T_ACCENT, T_BG);
     cv_blit(0, MID_Y);
 }
 
@@ -272,12 +262,8 @@ static void draw_foot(void)
         cv_rrect(x, 0, 56, 68, 5, T_SURF, T_BG);
         cv_text_in(x, 6, 56, &AF_S, p->name, T_MID, T_SURF);
         cv_text_in(x, 25, 56, text_w(&AF_M, b) <= 52 ? &AF_M : &AF_S, b, T_THEME, T_SURF);
-        if (ui.page != PG_GLO && ((SOON_V >> PAGE[ui.page].v[k]) & 1u))
-            cv_text_in(x, 48, 56, &AF_S, "SOON", T_DIM, T_SURF);
-        else {
-            cv_rect(x + 6, 55, 44, 3, T_RAISE);
-            cv_rect(x + 6, 55, 2 + 42 * (*v - p->lo) / (p->hi - p->lo), 3, T_ACCENT);
-        }
+        cv_rect(x + 6, 55, 44, 3, T_RAISE);
+        cv_rect(x + 6, 55, 2 + 42 * (*v - p->lo) / (p->hi - p->lo), 3, T_ACCENT);
     }
     cv_blit(0, FOOT_Y);
 }

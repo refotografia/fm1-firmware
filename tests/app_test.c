@@ -794,6 +794,189 @@ static void scales(void)
     check("step entry stores what sounded", cur.step[0].n == 1u && cur.step[0].note[0] == 55u);
 }
 
+/* run the sequencer s seconds a block at a time and note when its number of gated voices changes */
+#define EV_MAX 200u
+static struct { double t; uint32_t n, id; } ev[EV_MAX];
+static uint32_t evs;
+static void watch(double s)
+{
+    uint32_t i, b, last_n = ~0u, last_id = 0;
+    evs = 0;
+    for (b = 0; b < s * FS / CTL; b++) {
+        uint32_t n = 0, id = 0;                         /* id: the youngest of them (a new note on the same count) */
+        host_render(buf, CTL);
+        for (i = 0; i < NVOICE; i++)
+            if (snd.v[i].on && snd.v[i].gate && snd.v[i].src == SRC_SEQ) {
+                n++;
+                id = snd.v[i].age > id ? snd.v[i].age : id;
+            }
+        if ((n != last_n || id != last_id) && evs < EV_MAX) {
+            ev[evs].t = (double)b * CTL / FS;
+            ev[evs].n = n;
+            ev[evs++].id = id;
+        }
+        last_n = n;
+        last_id = id;
+    }
+}
+static int at(uint32_t i, double t, uint32_t n) { return i < evs && fabs(ev[i].t - t) < 0.0016 && ev[i].n == n; }
+
+static void put(uint32_t i, uint32_t type, uint32_t n)   /* a step: n notes from C4 */
+{
+    static const uint8_t C[4] = {60, 64, 67, 71};
+    cur.step[i].type = (uint8_t)type;
+    cur.step[i].n = (uint8_t)n;
+    memcpy(cur.step[i].note, C, 4);
+}
+static void pattern(uint32_t len)                       /* an empty one: 120 BPM (0.125 s a step), gate 50, no swing */
+{
+    fresh();
+    snappy();
+    cur.v[V_TEMPO] = 120;
+    cur.v[V_GATE] = 50;
+    cur.v[V_LENGTH] = (int16_t)len;
+}
+
+static void sequencer(void)
+{
+    uint32_t i, k;
+    int ok;
+    pattern(16);
+    put(0, ST_NOTE, 1);
+    put(2, ST_NOTE, 4);
+    put(3, ST_NOTE, 2);
+    press(B_PLAY);
+    watch(2.2);
+    check("PLAY: step 1 at once, off after its gate", at(0, 0, 1) && at(1, 0.0625, 0));
+    check("a chord of four on step 3, two notes on step 4", at(2, 0.25, 4) && at(3, 0.3125, 0) && at(4, 0.375, 2));
+    check("rests stay silent until the pattern comes round", at(6, 2.0, 1));
+    press(B_PLAY);
+    host_render(buf, 2048);
+    check("stop: its notes end, silence", gates() == 0u && peak(buf + 2u * 1024u, 1024) == 0);
+
+    pattern(4);                                         /* ties */
+    put(0, ST_NOTE, 3);
+    put(1, ST_TIE, 0);
+    put(2, ST_TIE, 0);
+    press(B_PLAY);
+    watch(0.6);
+    check("ties: one chord held through two more steps, off at the last one's gate", at(0, 0, 3) && at(1, 0.3125, 0) && at(2, 0.5, 3));
+    pattern(2);
+    put(0, ST_NOTE, 2);
+    put(1, ST_TIE, 0);
+    press(B_PLAY);
+    watch(0.15);                                        /* (the tie's gate ends at 0.19 s) */
+    i = gates();
+    press(B_PLAY);
+    host_render(buf, 2048);
+    check("stop in the middle of a tie: silence", i == 2u && gates() == 0u && peak(buf + 2u * 1024u, 1024) == 0);
+    pattern(2);
+    put(0, ST_TIE, 0);
+    put(1, ST_NOTE, 1);
+    press(B_PLAY);
+    watch(0.6);
+    check("a tie first: silent, then held over the pattern's end", at(0, 0, 0) && at(1, 0.125, 1) && at(2, 0.3125, 0) && at(3, 0.375, 1));
+    pattern(3);
+    put(0, ST_TIE, 0);
+    put(1, ST_REST, 0);
+    put(2, ST_TIE, 0);
+    press(B_PLAY);
+    watch(1);
+    check("ties with nothing to hold: silent", evs == 1u && at(0, 0, 0));
+
+    pattern(1);                                         /* gate */
+    put(0, ST_NOTE, 1);
+    cur.v[V_GATE] = 100;
+    press(B_PLAY);
+    watch(0.95);
+    for (ok = evs == 8u, i = 0; i < evs; i++)
+        ok &= at(i, i * 0.125, 1);
+    check("GATE 100: a new note every step, no gap", ok);
+    cur.v[V_GATE] = 5;
+    press(B_PLAY);
+    host_render(buf, CTL);
+    press(B_PLAY);
+    watch(0.2);
+    check("GATE 5: short notes", at(0, 0, 1) && at(1, 0.00625, 0) && at(2, 0.125, 1));
+
+    for (k = 0; k < 2u; k++) {                          /* swing, also with an odd length */
+        pattern(k ? 3 : 16);
+        for (i = 0; i < 16u; i++)
+            put(i, ST_NOTE, 1);
+        cur.v[V_GATE] = 100;
+        cur.v[V_SWING] = 66;
+        press(B_PLAY);
+        watch(3.95);
+        for (ok = evs == 32u, i = 0; i < evs; i++)
+            ok &= at(i, (i / 2u) * 0.25 + (i & 1u) * 0.165, 1);
+        check(k ? "SWING 66 with three steps: the pairs keep the tempo" : "SWING 66: every second step late, the pairs in time", ok);
+    }
+    pattern(16);
+    for (i = 0; i < 16u; i++)
+        put(i, ST_NOTE, 1);
+    cur.v[V_TEMPO] = 97;
+    cur.v[V_GATE] = 100;
+    press(B_PLAY);
+    watch(20);
+    check("97 BPM: no drift after 20 s", evs == 130u && at(129, 129 * 15.0 / 97, 1));
+
+    pattern(4);                                         /* with the keys and HOLD */
+    put(0, ST_NOTE, 1);
+    snd.hold = 1;
+    fm1_in.notes = 1u << 7;                             /* C4, the step's own note */
+    host_render(buf, 1024);
+    fm1_in.notes = 0;
+    host_render(buf, 1024);
+    press(B_PLAY);
+    watch(1.2);
+    check("a step on a latched note: both sound", at(0, 0, 1) && gates() >= 1u);
+    host_render(buf, FS / 8u / CTL * CTL);
+    for (k = i = 0; i < NVOICE; i++)
+        k += snd.v[i].on && snd.v[i].latched && snd.v[i].src == SRC_KEY;
+    check("... HOLD keeps the key's note and never the step's", k == 1u && gates() <= 2u);
+    fm1_in.notes = 1u << 3;
+    host_render(buf, 1024);
+    press(B_PLAY);
+    host_render(buf, 1024);
+    check("stop leaves the played notes alone", gates() == 2u);
+    fm1_in.notes = 0;
+
+    pattern(16);                                        /* the main loop's side */
+    for (i = 0; i < 16u; i++)
+        put(i, ST_NOTE, 4);
+    press(B_PLAY);
+    watch(1.5);
+    turn(EN_PRESET, 1);
+    host_render(buf, 32768);
+    check("another preset: its pattern plays on (empty: silent)", seq.run && gates() == 0u);
+    pattern(16);
+    for (i = 0; i < 16u; i++)
+        put(i, ST_NOTE, 4);
+    press(B_PLAY);
+    watch(1.6);
+    cur.v[V_LENGTH] = 2;
+    watch(0.5);
+    check("LENGTH turned down past the playhead: back inside", seq.step < 2u);
+    app_audio_stop();
+    host_render(buf, FS / CTL * CTL);
+    check("app_audio_stop: the sequencer stops too", !seq.run && peak(buf, FS / CTL * CTL) == 0);
+
+    fresh();                                            /* played in and played back, through the panel alone */
+    snappy();
+    press(B_REC);
+    key(7);
+    key(11);
+    press(B_REC);
+    press(B_SAVE);
+    press(B_SAVE);
+    power_cycle();
+    press(B_PLAY);
+    watch(0.3);
+    check("played in, saved, power-cycled, played back", ev[0].n == 1u && cur.step[0].note[0] == 60u && cur.step[1].note[0] == 64u && evs >= 3u);
+    press(B_SEQ);
+    shot("seq_notes");
+}
+
 static void sound(void)
 {
     double f;
@@ -983,6 +1166,7 @@ int main(void)
     lfo();
     chorus_test();
     scales();
+    sequencer();
     puts(failed ? "APP TEST FAILED" : "app test passed");
     return failed ? 1 : 0;
 }

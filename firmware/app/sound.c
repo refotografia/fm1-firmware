@@ -1,19 +1,17 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Guilherme Maranhão */
-/* The sound (audio ISR): keys and MIDI to eight sample voices, HOLD, the mix. A voice reads its sample with linear
+/* The sound (audio ISR): keys, MIDI and the sequencer to eight sample voices, HOLD, the mix. A voice reads its sample with linear
  * interpolation through the preset's start / loop region, forward (the end crossfaded into the beginning), ping-pong
  * or once, then its filter and its envelope. One LFO for all voices; the mix goes through a stereo chorus.
  *
  * Main loop -> ISR: the volatile fields of snd, and the parameters in cur (single values, read once a block). */
 #define NVOICE 8u
 #define KEY0 53                                  /* note key 0 is F3 */
-#define KEY_VEL 100u
 #define ENV_MAX ((1u << 24) - 1u)
 #define FADE_LOG2 10u                            /* the longest loop crossfade: 1024 samples, 46 ms at the root */
 _Static_assert(CTL == 32, "voice_render's gain steps assume 32 frames");
 #define LOOP_MIN 256u                            /* samples: longer than one step at INC_MAX */
 #define INC_MAX (16u << 16)
-enum { SRC_KEY, SRC_MIDI };
 enum { LT_START, LT_FILTER, LT_PITCH, LT_LEVEL };    /* L_TARGET */
 #define CHO_N 2048u                              /* the chorus's delay line, frames (a power of two) */
 #define CHO_MID (530 << 8)                       /* its middle delay, 12 ms, Q8 */
@@ -153,7 +151,10 @@ static __attribute__((noinline)) void note_on(uint32_t note, uint32_t vel, uint3
         o = &snd.v[i];
         if (!o->on || !o->gate || o->note != note)
             continue;
-        if (o->latched && !o->down) {            /* HOLD: a latched note played again ends */
+        if (o->latched && !o->down) {
+            if (src == SRC_SEQ)
+                continue;
+            /* HOLD: a latched note played again ends */
             o->latched = 0;
             voice_gate(o);
             if (snd.hold)
@@ -517,4 +518,8 @@ static void app_audio(int32_t *out, uint32_t n)
     snd.level = step ? level : want;
 }
 
-static void app_audio_stop(void) { snd.stop_req = 1; }
+static void app_audio_stop(void)
+{
+    seq.run = 0;                                 /* (or the next step would sound again) */
+    snd.stop_req = 1;
+}

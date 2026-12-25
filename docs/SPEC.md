@@ -90,7 +90,9 @@ The name DERIVA and the version for about a second.
   sounding, for long drones.
 - Tempo 30..240 BPM, gate 5..100 %, swing 50..75 %. The clock counts samples in the audio ISR.
 - Step entry: with REC on, play a note or chord; letting go of all keys stores it and moves to the next step.
-- Notes played live sound on top of the sequence.
+- Swing is counted in pairs from PLAY, so a pattern of odd length keeps the tempo. PLAY starts at step 1.
+- Notes played live sound on top of the sequence; all share the 8 voices. The steps' notes never latch with HOLD.
+- To replace a step: move the cursor there, REC, play. ALGORITHM turns a step into a REST and back, its notes kept.
 - No external clock.
 
 ## What is stored
@@ -120,10 +122,9 @@ samples in one preset.
 ## Milestones
 
 1. Done: the skeleton. All pages and controls, presets and settings stored, tests and emulator; ahead of plan, 8 voices
-   with start, loop, three loop modes, tuning and HOLD, step entry, WAV conversion and the first ten recordings. What is
-   shown but not heard yet says SOON.
+   with start, loop, three loop modes, tuning and HOLD, step entry, WAV conversion and the first ten recordings.
 2. Done: envelope and filter; the crossfade at the loop.
 3. The remaining recordings; the placeholders out.
 4. Done: chorus and LFO; scales.
-5. The sequencer.
+5. Done: the sequencer.
 6. Polish, load and memory measurements, first install with recovery hardware at hand.
