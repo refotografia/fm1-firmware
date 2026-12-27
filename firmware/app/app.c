@@ -58,7 +58,9 @@ static void app_buttons(uint32_t pressed)
     }
     for (p = 0; p < PG_SAVE; p++)                /* a page button: its page, again: HOME; from SAVE: the page it covered */
         if (pressed & panel_mask(PAGE[p].btn))
-            page_go(ui.page == PG_SAVE && p == PG_HOME ? ui.back : ui.page == p ? PG_HOME : p);
+            page_go(ui.page == PG_SAVE && p == PG_HOME ? ui.back
+                    : p == PG_HOME && ui.page == p && cur.v[V_MODE] == MODE_GRAIN ? PG_GRAIN     /* HOME again: the grains */
+                    : ui.page == p ? PG_HOME : p);
     if (pressed & panel_mask(B_ARP))
         snd.hold ^= 1u;
     if (pressed & panel_mask(B_PLAY))
@@ -127,6 +129,8 @@ static void app_knobs(void)
         if (rec.cursor >= cur.v[V_LENGTH])
             rec.cursor = (uint8_t)(cur.v[V_LENGTH] - 1);
     }
+    if (ui.page == PG_GRAIN && cur.v[V_MODE] != MODE_GRAIN)      /* another mode, another preset */
+        page_go(PG_HOME);
 }
 
 static void app_leds(void)

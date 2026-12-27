@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Guilherme Maranhão */
 /* The screens (main loop). Four strips, each drawn only when its signature changes: the header (preset, sample, HOLD
  * PLAY REC), the middle (what the page shapes), the play position under the waveform, the four knobs. */
-enum { PG_HOME, PG_FX, PG_ENV, PG_LFO, PG_EDIT, PG_SCL, PG_GLO, PG_SEQ, PG_SAVE, NPAGE };
+enum { PG_HOME, PG_FX, PG_ENV, PG_LFO, PG_EDIT, PG_SCL, PG_GLO, PG_SEQ, PG_SAVE, PG_GRAIN, NPAGE };
 #define NONE 255u
 #define SPLASH_MS 1000u
 #define HEAD_H 26u
@@ -22,6 +22,7 @@ static const struct { const char *name; uint8_t btn, v[4]; } PAGE[NPAGE] = {   /
     [PG_SCL] = {"SCALE", B_SCL, {V_SCALE, V_ROOT, NONE, NONE}},
     [PG_GLO] = {"GLOBAL", B_GLO, {G_CHANNEL, G_PALETTE, G_LEDS, NONE}},
     [PG_SEQ] = {"SEQUENCE", B_SEQ, {V_TEMPO, V_GATE, V_SWING, V_LENGTH}},
+    [PG_GRAIN] = {"GRAINS", B_HOME, {V_GSIZE, V_GSPREAD, V_GDENS, V_GSCAN}},     /* HOME again, in GRAIN mode */
     [PG_SAVE] = {"SAVE", B_SAVE, {NONE, NONE, NONE, NONE}},
 };
 
@@ -68,18 +69,19 @@ static void draw_head(void)
     cv_blit(0, 0);
 }
 
-static void draw_wave(void)                      /* the sample, the region that plays bright */
+static void draw_wave(void)      /* the sample, the region that plays bright; GRAINS: also as far as SPREAD reaches */
 {
     const smp_t *s = &SMP[cur_smp];
     voice_t r;
-    uint32_t i;
+    uint32_t i, far = ui.page == PG_GRAIN ? s->len / 200u * (uint32_t)cur.v[V_GSPREAD] : 0u;
     memset(&r, 0, sizeof r);
     r.smp = cur_smp;
     voice_region(&r);
     for (i = 0; i < SMP_OV_N; i++) {
         uint32_t at = i * (s->len / SMP_OV_N);
         int32_t h = 1 + s->ov[i] * 44 / 127, in = at >= r.start && at < r.end;
-        cv_rect(4 + 2 * (int32_t)i, 70 - h, 1, 2 * h, in ? T_THEME : T_DIM);
+        int near = at + far >= r.start && at < r.end + far;
+        cv_rect(4 + 2 * (int32_t)i, 70 - h, 1, 2 * h, in ? T_THEME : near ? T_MID : T_DIM);
     }
     cv_rect(4 + (int32_t)(r.start / 64u * 232u / (s->len / 64u)), 22, 1, 96, T_ACCENT);
     cv_rect(3 + (int32_t)(r.end / 64u * 232u / (s->len / 64u)), 22, 1, 96, T_ACCENT);
@@ -95,27 +97,28 @@ static void draw_env(void)                       /* attack, decay, sustain, rele
     cv_line_t(180, y, r, 110, T_THEME, 2);
 }
 
-static int32_t lfo_at(uint32_t x, uint32_t shape)        /* -32 .. 32 over 64 steps of x, for the drawing */
+static int32_t lfo_at(uint32_t ph, int32_t shape)        /* Q15; ph: periods, Q16 */
 {
-    static const int8_t RND[8] = {10, -24, 30, -6, 18, -30, 4, 26};
-    int32_t p = (int32_t)(x & 63u), q = p & 31, s;
-    if (shape == 2u) {
-        int32_t a = RND[x / 32u & 7u], b = RND[(x / 32u + 1u) & 7u];
-        return a + (b - a) * (int32_t)(x & 31u) / 32;
-    }
-    if (shape == 1u)
-        return p < 16 ? 2 * p : p < 48 ? 64 - 2 * p : 2 * p - 128;
-    s = q * (32 - q) / 8;                        /* a parabola a half: near enough to a sine to look at */
-    return p < 32 ? s : -s;
+    static const int8_t RND[8] = {40, -96, 120, -24, 72, -120, 16, 104};
+    int32_t p = (int32_t)(ph & 0xFFFFu), a, b;
+    if (shape == 0)
+        return sine(ph << 16);
+    if (shape == 1)
+        return p < 16384 ? 2 * p : p < 49152 ? 65536 - 2 * p : 2 * p - 131072;
+    a = RND[ph >> 16 & 7u] * 256;                /* RANDOM: a new value every period */
+    b = RND[((ph >> 16) + 1u) & 7u] * 256;
+    return a + (b - a) / 256 * (p >> 8);
 }
 
+/* half a period across the screen at the slowest RATE, twelve at the fastest (the real range, 1:512, is not to be seen
+ * at one scale); every step of the knob draws the curve tighter */
 static void draw_lfo(void)
 {
-    uint32_t x;
+    uint32_t x, r = (uint32_t)cur.v[V_LRATE], step = 141u + 10u * r + r * r / 2u;
     int32_t y0 = 0;
     cv_rect(4, 70, 232, 1, T_LINE);
     for (x = 0; x < 232u; x += 2u) {
-        int32_t y = 70 - lfo_at(x, (uint32_t)cur.v[V_LSHAPE]) * (4 + cur.v[V_LDEPTH]) / 80;
+        int32_t y = 70 - lfo_at(x * step, cur.v[V_LSHAPE]) / 256 * (4 + cur.v[V_LDEPTH]) * 42 / (104 * 128);
         if (x)
             cv_line_t(2 + (int32_t)x, y0, 4 + (int32_t)x, y, T_THEME, 2);
         y0 = y;
@@ -233,6 +236,10 @@ static void draw_mid(void)
         cv_text_r(234, 0, &AF_S, L_MODE[cur.v[V_MODE]], T_MID, T_BG);
         draw_wave();
         break;
+    case PG_GRAIN:
+        cv_text_r(234, 0, &AF_S, "HOME: BACK", T_MID, T_BG);
+        draw_wave();
+        break;
     case PG_FX:
         param_text(a, &PARAM[V_CRATE], cur.v[V_CRATE]);
         fmt_int(b, cur.v[V_CHORUS]);
@@ -256,21 +263,39 @@ static void draw_mid(void)
     cv_blit(0, MID_Y);
 }
 
-static uint32_t pos_x(void)                      /* the newest voice's place under the waveform, 0: none */
+static uint32_t strip_x(int32_t at)              /* a place in the sample: its x under the waveform */
 {
-    const voice_t *v = &snd.v[snd.newest & (NVOICE - 1u)];
-    uint32_t p;
-    if (ui.page != PG_HOME || !v->on || v->smp != cur_smp || v->pos < 0)
-        return 0;
-    p = (uint32_t)v->pos / 64u * 116u / (SMP[cur_smp].len / 64u);
+    uint32_t p = (uint32_t)(at < 0 ? 0 : at) / 64u * 116u / (SMP[cur_smp].len / 64u);
     return 4u + 2u * (p > 115u ? 115u : p);
 }
 
-static void draw_pos(uint32_t x)
+/* what the strip under the waveform shows of the newest voice: its place, and its grains (0: none) */
+static uint32_t pos_read(uint8_t x[1u + NGRAIN])
 {
+    const voice_t *v = &snd.v[snd.newest & (NVOICE - 1u)];
+    uint32_t i, h = 0;
+    memset(x, 0, 1u + NGRAIN);
+    if ((ui.page != PG_HOME && ui.page != PG_GRAIN) || !v->on || v->smp != cur_smp || v->pos < 0)
+        return 0;
+    x[0] = (uint8_t)strip_x(v->pos);
+    if (v->mode == MODE_GRAIN)
+        for (i = 0; i < NGRAIN; i++)
+            if (v->g[i].left)
+                x[1u + i] = (uint8_t)strip_x((int32_t)(v->g[i].d - SMP[cur_smp].d));
+    for (i = 0; i <= NGRAIN; i++)
+        h = h * 251u + x[i];
+    return h | 1u;
+}
+
+static void draw_pos(const uint8_t x[1u + NGRAIN])
+{
+    uint32_t i;
     cv_begin(240, POS_H, T_BG);
-    if (x)
-        cv_rect((int32_t)x - 2, 1, 6, 5, T_ACCENT);
+    for (i = 1; i <= NGRAIN; i++)
+        if (x[i])
+            cv_rect(x[i], 0, 2, POS_H, T_THEME);
+    if (x[0])
+        cv_rect((int32_t)x[0] - 2, 1, 6, 5, T_ACCENT);
     cv_blit(0, POS_Y);
 }
 
@@ -304,6 +329,7 @@ static void ui_draw(void)
 {
     static uint32_t pos_ms;
     uint32_t s[4], i, h = 2166136261u, x;
+    uint8_t px[1u + NGRAIN];
     if (app_redraw) {
         app_redraw = 0;
         lcd_fill(0, 0, 240, 240, T_BG);
@@ -331,8 +357,8 @@ static void ui_draw(void)
     if (ui.page == PG_SEQ)
         s[1] = sig_add(sig_mem(s[1], cur.step, sizeof cur.step), rec.cursor | (uint32_t)rec.on << 8 | (seq.run ? seq.step + 1u : 0u) << 16);
     s[1] |= 1u;
-    x = pos_x();
-    s[2] = 1u + x;
+    x = pos_read(px);
+    s[2] = x ? x | 2u : 1u;
     if (s[0] != ui.sig[0])
         draw_head();
     if (s[1] != ui.sig[1])
@@ -341,7 +367,7 @@ static void ui_draw(void)
         draw_foot();
     if (s[2] != ui.sig[2] && (!ui.sig[2] || !x || fm1_ms - pos_ms >= 60u)) {
         pos_ms = fm1_ms;
-        draw_pos(x);
+        draw_pos(px);
         ui.sig[2] = s[2];
     }
     ui.sig[0] = s[0];

@@ -4,7 +4,7 @@
 /* Host test of the app (firmware/app/) on the host platform (tests/host_platform.h): every screen (drawn, lazy, the
  * layout lint at the widest values), the controls of docs/SPEC.md, step entry, the presets and settings in flash
  * (SAVE, power-on, another app's data, damaged values, an unknown sample, no flash) and the sound (pitch, regions, loop
- * modes, HOLD, eight voices and stealing, note offs, a lost MIDI stream, app_audio_stop, no clicks). Screens in
+ * modes, grains, HOLD, eight voices and stealing, note offs, a lost MIDI stream, app_audio_stop, no clicks). Screens in
  * build/shots/. Prove each new check can fail (break the code once, watch it go red).
  *   cc -O1 -Ibuild/gen -Ifirmware/src -Ifirmware/app -Itests -o build/host/app_test tests/app_test.c -lm
  *   build/host/app_test */
@@ -644,7 +644,7 @@ static void lfo(void)
     cur.v[V_LRATE] = 72;
     cur.v[V_START] = 50;
     cur.v[V_LOOP] = 20;
-    for (k = 0; k < NMODE - 1u; k++) {
+    for (k = 0; k < 2u; k++) {
         int32_t m = 0;
         cur.v[V_MODE] = (int16_t)k;
         host_midi(0x90, 60, 100);
@@ -1016,8 +1016,322 @@ static void load(void)                                  /* more work than the ch
     audio_cpu_q8 = 0;
 }
 
+/* GRAIN: HUM (130.81 Hz at C3, smooth) unless a check needs noise; 80 ms, two at a time, no spread, standing still */
+static void cloud(void)
+{
+    fresh();
+    snappy();
+    cur.v[V_MODE] = MODE_GRAIN;
+    cur.v[V_GSIZE] = 32;
+    cur.v[V_GDENS] = 24;
+    cur.v[V_GSPREAD] = 0;
+    cur.v[V_GSCAN] = 0;
+}
+static uint32_t grains_on(const voice_t *v)
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < NGRAIN; i++)
+        n += v->g[i].left != 0;
+    return n;
+}
+
+static void grains(void)
+{
+    static int32_t plain[2 * 44032];
+    const voice_t *v = &snd.v[0];
+    double err = 0, sum = 0, t0, r;
+    int32_t st, m = 0, lo, hi, p0;
+    uint32_t i, k, most;
+    int ok;
+    fresh();                                            /* two overlapping windows add up to one: at the root and SCAN 100 */
+    snappy();                                           /* the grains rebuild the sample itself */
+    host_midi(0x90, 48, 100);
+    host_render(plain, 44032);
+    st = max_step(plain, 44032);
+    cloud();
+    cur.v[V_GSCAN] = 100;
+    host_midi(0x90, 48, 100);
+    host_render(buf, 44032);
+    for (i = 2 * 8192; i < 2 * 36000; i++) {           /* (before the end of HUM: grains there lie inside it) */
+        err += pow(buf[i] - plain[i], 2);
+        sum += pow(plain[i], 2);
+    }
+    check("two at a time, SCAN 100, at the root: the sample itself", sqrt(err / sum) < 0.003);
+
+    for (k = 0, ok = 1; k < 3u; k++) {                  /* the pitch from the note, the way through the sample not */
+        static const uint8_t NOTE[3] = {36, 60, 72};
+        double f = 130.81 * pow(2, ((int)NOTE[k] - 48) / 12.0);
+        cloud();
+        cur.v[V_GSCAN] = 50;
+        cur.v[V_GSIZE] = 44;
+        host_midi(0x90, NOTE[k], 100);
+        host_render(buf, 4096);
+        p0 = v->pos;
+        host_render(buf, 22048);
+        ok &= abs(v->pos - p0 - 22048 / 4) < 40;
+        ok &= tone_at(buf, 22048, f) > 3 * tone_at(buf, 22048, f * 1.26) && tone_at(buf, 22048, f) > 3 * tone_at(buf, 22048, f / 1.26);
+    }
+    check("three octaves: each its pitch, all at SCAN's speed", ok);
+
+    cloud();
+    cur.v[V_START] = 40;
+    host_midi(0x90, 60, 100);
+    host_render(buf, 88064 / 2);
+    check("SCAN 0: it stands at START", v->pos == (int32_t)v->start && v->start > 0u && rms(buf + 2 * 40000, 4000) > 100);
+    cur.v[V_START] = 70;
+    host_render(buf, CTL);
+    check("... and goes with START", v->pos == (int32_t)v->start && v->start > SMP[0].len * 69u / 100u);
+    cur.v[V_GSCAN] = -100;
+    cur.v[V_LOOP] = 50;
+    lo = 1 << 30;
+    hi = 0;
+    for (i = 0; i < 4000u; i++) {
+        host_render(buf, CTL);
+        lo = v->pos < lo ? v->pos : lo;
+        hi = v->pos > hi ? v->pos : hi;
+    }
+    check("SCAN -100: backwards, round and round in the region",
+          lo >= (int32_t)v->start && lo < (int32_t)v->start + 40 && hi < (int32_t)v->end && hi > (int32_t)v->end - 40);
+
+    cloud();                                            /* DENSITY */
+    cur.v[V_GDENS] = 0;                                 /* a quarter: 80 ms of every 320 */
+    host_midi(0x90, 60, 100);
+    host_render(buf, 1024);
+    for (i = k = 0; i < 2000u; i++) {
+        host_render(buf, CTL);
+        k += grains_on(v) != 0u;
+    }
+    check("DENSITY 0.25: sounding a quarter of the time", k > 420u && k < 580u);
+    cur.v[V_GDENS] = 32;
+    host_render(buf, 32768);
+    for (i = k = most = 0; i < 2000u; i++) {
+        host_render(buf, CTL);
+        k += grains_on(v);
+        most = grains_on(v) > most ? grains_on(v) : most;
+    }
+    check("DENSITY 4: four at a time", k > 7600u && k < 8400u && most <= NGRAIN);
+
+    cloud();                                            /* SPREAD: where they begin, and when */
+    cur.v[V_START] = 50;
+    cur.v[V_LOOP] = 1;
+    for (k = 0; k < 2u; k++) {
+        cur.v[V_GSPREAD] = k ? 100 : 0;
+        host_midi(0x90, 48, 100);
+        host_render(buf, 8192);
+        lo = 1 << 30;
+        hi = 0;
+        for (i = 0; i < 6000u; i++) {
+            host_render(buf, CTL);
+            for (m = 0; m < (int32_t)NGRAIN; m++)
+                if (v->g[m].left) {
+                    p0 = (int32_t)(v->g[m].d - SMP[0].d);
+                    lo = p0 < lo ? p0 : lo;
+                    hi = p0 > hi ? p0 : hi;
+                }
+        }
+        if (!k)
+            check("SPREAD 0: all at one place", hi - lo < 2000);
+        quiet();
+    }
+    for (k = 0; k < 2u; k++) {                          /* v->next jumps up by the gap when a grain begins */
+        cloud();
+        cur.v[V_GSPREAD] = k ? 100 : 0;
+        host_midi(0x90, 48, 100);
+        host_render(buf, 4096);
+        for (p0 = v->next, m = 1 << 30, st = 0, i = 0; i < 4000u; i++) {
+            host_render(buf, CTL);
+            if (v->next > p0) {
+                m = v->next < m ? v->next : m;
+                st = v->next > st ? v->next : st;
+            }
+            p0 = v->next;
+        }
+        check(k ? "... and uneven in time" : "SPREAD 0: evenly in time", k ? st > 2 * m : st - m <= (int32_t)CTL);
+    }
+    st = max_step(plain, 44032);
+    check("SPREAD 100: over the whole sample", lo < (int32_t)SMP[0].len / 10 && hi > (int32_t)SMP[0].len * 9 / 10);
+
+    cloud();                                            /* what is turned must not click; nor modes and notes */
+    host_midi(0x90, 48, 100);
+    host_render(buf, 8192);
+    for (m = 0, i = 0; i < 600u; i++) {
+        int32_t s;
+        cur.v[V_GSIZE] = (int16_t)(20u + i * 37u % 33u);
+        cur.v[V_GDENS] = (int16_t)(i * 29u % 33u);
+        cur.v[V_GSPREAD] = (int16_t)(i * 53u % 101u);
+        cur.v[V_GSCAN] = (int16_t)(i * 71u % 201u) - 100;
+        cur.v[V_START] = (int16_t)(i * 31u % 100u);
+        cur.v[V_LOOP] = (int16_t)(1u + i * 43u % 100u);
+        host_render(buf, 512);
+        s = max_step(buf, 512);
+        m = s > m ? s : m;
+    }
+    check("every grain knob turned under a note: no click", m < st * 3);
+    for (m = 0, i = 0; i < 100u; i++) {
+        int32_t s;
+        cur.v[V_MODE] = i & 1u ? MODE_GRAIN : (int16_t)(i / 2u % 2u);
+        host_render(buf, 1024);
+        s = max_step(buf, 1024);
+        m = s > m ? s : m;
+    }
+    check("into GRAIN and out under a note: no click", m < st * 4);
+    cur.v[V_MODE] = MODE_GRAIN;
+    host_midi(0x80, 48, 0);
+    host_render(buf, 2048);
+    host_render(buf, 1024);
+    check("released: exact silence", peak(buf, 1024) == 0);
+
+    for (k = 0, ok = 1; k < SMP_N; k++)                 /* every sample, the ends of size, pitch, density (ASan watches) */
+        for (i = 0; i < 24u; i++) {
+            static const uint8_t NOTE[3] = {0, 60, 127};
+            cur_smp = (uint8_t)k;
+            cur.v[V_GSIZE] = i & 1u ? 52 : 0;
+            cur.v[V_GDENS] = i & 2u ? 32 : 8;
+            cur.v[V_START] = i & 4u ? 99 : 0;
+            cur.v[V_LOOP] = 100;
+            cur.v[V_GSPREAD] = 100;
+            cur.v[V_GSCAN] = i & 1u ? -100 : 100;
+            host_midi(0x90, NOTE[i / 8u], 127);
+            host_render(buf, 24000);
+            ok &= rms(buf, 24000) > 1.0;
+            host_midi(0x80, NOTE[i / 8u], 0);
+            host_render(buf, 2048);
+            for (m = 0; m < (int32_t)NVOICE; m++)
+                ok &= !snd.v[m].on;
+        }
+    check("every sample at every extreme: sounds, ends", ok);
+
+    cloud();
+    cur_smp = 4;                                        /* the first recording, short: grains longer than it */
+    cur.v[V_GSIZE] = 52;
+    host_midi(0x90, 60, 100);
+    host_render(buf, 1024);
+    cur.v[V_START] = 99;
+    host_render(buf, 8192);
+    for (lo = 1 << 30, hi = 0, i = 0; i < 500u; i++) {
+        host_render(buf, CTL);
+        for (k = 0; k < NGRAIN; k++)
+            if (v->g[k].left) {
+                p0 = (int32_t)(v->g[k].d - SMP[4].d);
+                lo = p0 < lo ? p0 : lo;
+                hi = p0 > hi ? p0 : hi;
+            }
+    }
+    check("a short recording: START moves its grains, all inside it", lo >= (int32_t)SMP[4].len / 2 - 8 && hi < (int32_t)SMP[4].len);
+    quiet();
+
+    cloud();                                            /* louder clouds are not much louder */
+    cur.v[V_GSPREAD] = 60;
+    cur_smp = 1;
+    host_midi(0x90, 60, 100);
+    host_render(buf, 44032);
+    t0 = rms(buf + 2 * 8192, 32768);
+    cur.v[V_GDENS] = 32;
+    host_render(buf, 44032);
+    r = rms(buf + 2 * 8192, 32768) / t0;
+    check("DENSITY 2 to 4: about as loud", r > 0.8 && r < 1.3);
+
+    fresh();                                            /* the page */
+    press(B_HOME);
+    check("HOME again in another mode: HOME", ui.page == PG_HOME);
+    turn(EN_ALGO, -1);
+    check("ALGORITHM: GRAIN", cur.v[V_MODE] == MODE_GRAIN);
+    press(B_HOME);
+    check("HOME again: the grains", ui.page == PG_GRAIN && ink_rows(28, 148) > 40u);
+    for (i = 0, ok = 1; i < 4u; i++) {
+        int16_t was = cur.v[V_GSIZE + i];
+        host_blits = 0;
+        turn(EN_K1 + i, 1);
+        ok &= cur.v[V_GSIZE + i] == was + 1 && host_blits;
+    }
+    check("... its four knobs", ok);
+    fm1_in.notes = 1u << 7;
+    cur.v[V_GDENS] = 32;
+    cur.v[V_START] = 40;
+    cur.v[V_LOOP] = 20;
+    host_render(buf, 32768);
+    fm1_ms += 100u;
+    host_frame();
+    check("... the grains under the waveform", ink_rows(148, 156) == 8u);
+    shot("grain");
+    fm1_in.notes = 0;
+    for (i = 0; i < 4u; i++)
+        for (k = 0; k <= 200u; k++) {                   /* (the layout lint: every value) */
+            const param_t *p = &PARAM[V_GSIZE + i];
+            cur.v[V_GSIZE + i] = (int16_t)clampi(p->lo + (int32_t)k, p->lo, p->hi);
+            host_frame();
+        }
+    check("... laid out at every value", host_clipped == 0u);
+    press(B_SAVE);
+    press(B_HOME);
+    check("SAVE cancelled: back to the grains", ui.page == PG_GRAIN);
+    press(B_HOME);
+    check("HOME: back", ui.page == PG_HOME);
+    press(B_HOME);
+    turn(EN_ALGO, 1);
+    check("another mode: the page closes", ui.page == PG_HOME && cur.v[V_MODE] == MODE_FORWARD);
+
+    fresh();                                            /* a preset from before the grains */
+    cur.version = 1;
+    cur.v[V_GSIZE] = cur.v[V_GSPREAD] = cur.v[V_GDENS] = cur.v[V_GSCAN] = 0;
+    cur.v[V_CUTOFF] = 33;
+    preset_save(3);
+    preset_load(3);
+    check("an older preset: its values kept, the grains at their defaults",
+          cur.v[V_CUTOFF] == 33 && cur.v[V_GSIZE] == 36 && cur.v[V_GDENS] == 28 && cur.v[V_GSPREAD] == 15 && cur.v[V_GSCAN] == 10);
+    cur.v[V_GSCAN] = -40;
+    preset_save(3);
+    preset_load(3);
+    check("... and stored from then on", cur.v[V_GSCAN] == -40);
+}
+
+static uint32_t crossings(void)                         /* of the LFO drawing with the middle of the screen */
+{
+    uint32_t x, y, n = 0;
+    int was = 0;
+    for (x = 6; x < 232u; x++) {
+        int up = 0, down = 0;
+        for (y = 48; y < 144u; y++)
+            if (host_fb[y * 240u + x] == T_THEME) {
+                up |= y < 90u;
+                down |= y > 106u;
+            }
+        if (up != down) {
+            n += was && was != (up ? 1 : 2);
+            was = up ? 1 : 2;
+        }
+    }
+    return n;
+}
+
+static void lfo_curve(void)
+{
+    static uint16_t last[240 * 240];
+    uint32_t n[3], i, r;
+    int ok = 1;
+    fresh();
+    cur.v[V_LDEPTH] = 100;
+    press(B_LFO);
+    for (r = 0; r <= 72u; r++) {
+        cur.v[V_LRATE] = (int16_t)r;
+        host_frame();
+        ok &= !r || memcmp(last + 28 * 240, host_fb + 28 * 240, 120 * 240 * 2) != 0;
+        memcpy(last, host_fb, sizeof last);
+    }
+    check("LFO: every step of RATE changes the curve", ok);
+    for (i = 0; i < 3u; i++) {
+        cur.v[V_LRATE] = (int16_t)(i * 36u);
+        host_frame();
+        n[i] = crossings();
+        shot(i == 0 ? "lfo_slow" : i == 1 ? "lfo_mid" : "lfo_fast");
+    }
+    check("... slow: half a wave; fast: twelve", n[0] <= 1u && n[1] >= 5u && n[1] <= 11u && n[2] >= 22u && n[2] <= 25u);
+}
+
 static void sound(void)
 {
+    int32_t m1;
+    uint32_t held;
     double f;
     uint32_t i, step;
     fresh();
@@ -1169,6 +1483,18 @@ static void sound(void)
     host_render(buf, FS / 4u / CTL * CTL);
     check("ONE SHOT: over by 0.75 s, the note still held", gates() == 0u && peak(buf + 2u * 8192u, 1024) == 0);
     host_midi(0x80, 60, 0);
+    fresh();                                            /* HUM cut off in mid-wave */
+    snappy();
+    cur.v[V_MODE] = MODE_ONESHOT;
+    for (i = 30, held = 0, m1 = 0; i < 50u; i++) {
+        cur.v[V_LOOP] = (int16_t)i;
+        host_midi(0x90, 48, 100);
+        host_render(buf, 32768);
+        m1 = max_step(buf, 32768) > m1 ? max_step(buf, 32768) : m1;
+        held += gates();
+        host_midi(0x80, 48, 0);
+    }
+    check("ONE SHOT cut off anywhere: no click at its end", held == 0u && m1 < 400);
 
     fresh();                                            /* the clock */
     cur.v[V_TEMPO] = 120;                               /* 8 sixteenths a second */
@@ -1207,6 +1533,8 @@ int main(void)
     scales();
     sequencer();
     load();
+    grains();
+    lfo_curve();
     puts(failed ? "APP TEST FAILED" : "app test passed");
     return failed ? 1 : 0;
 }

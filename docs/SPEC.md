@@ -14,14 +14,14 @@ The recordings are the author's own WAV files. The FM-1 has no audio input: fft 
 | 27 keys (F3..G5) | Play the current sample, pitched. With REC on: enter notes into the current step. On the SEQ page with REC off: the 16 white keys select steps 1..16 |
 | OCT- / OCT+ | Octave down / up, -3..+3. Both held 5 s is the platform's recovery gesture and stays so |
 | ARP | HOLD on / off (the FM-1 has no key printed HOLD). On: released notes go on sounding, pressing a latched key again releases it. Off: all latched notes release |
-| HOME | Texture page; from any page |
+| HOME | Texture page; from any page. Pressed again in GRAIN mode: the GRAINS page, and back |
 | FX, ENV, LFO, EDIT, SCL, GLO | Their pages; pressed again: back to HOME |
 | SEQ | Sequencer page; pressed again: back to HOME |
 | PLAY | Start / stop the sequence, on any page |
 | REC | Step entry on / off; opens the SEQ page |
 | SAVE | Once: asks which slot (PRESETS chooses, the current one is offered); again: stores the preset and settings. Any page button cancels |
 | SELECT | Choose the sample; on the SEQ page: move the step cursor |
-| ALGORITHM | Loop mode: FORWARD, PING-PONG, ONE SHOT; on the SEQ page: step type NOTE, TIE, REST |
+| ALGORITHM | Loop mode: FORWARD, PING-PONG, ONE SHOT, GRAIN; on the SEQ page: step type NOTE, TIE, REST |
 | PRESETS | Load preset 1..32 |
 | KNOB 1..4 | The four values of the current page |
 | MASTER | Output level |
@@ -29,6 +29,7 @@ The recordings are the author's own WAV files. The FM-1 has no audio input: fft 
 | Page | KNOB 1 | KNOB 2 | KNOB 3 | KNOB 4 |
 | --- | --- | --- | --- | --- |
 | HOME | Start | Loop length | Filter cutoff | Chorus amount |
+| GRAINS | Size | Spread | Density | Scan |
 | FX | Chorus rate | Chorus depth | Chorus amount | Stereo width |
 | ENV | Attack | Decay | Sustain | Release |
 | LFO | Rate | Depth | Shape: sine, triangle, random | Target: start, filter, pitch, level |
@@ -46,8 +47,13 @@ top, HOLD / PLAY / REC marks beside them, the page's four knob names and values 
 The waveform of the current sample across the middle, the loop region bright and the rest dim, start and end marked.
 A thin line shows the play position of the newest voice (a few updates a second: a full redraw costs ~75 ms).
 
+### GRAINS
+The waveform again, with how far SPREAD reaches in a middle tone. Under it (as on HOME in GRAIN mode) the place being
+read and a mark for each grain of the newest voice.
+
 ### FX, ENV, LFO, EDIT, SCL, GLO
-A drawing of what the page shapes in place of the waveform: the envelope's curve, the LFO's shape, the filter's curve,
+A drawing of what the page shapes in place of the waveform: the envelope's curve, the LFO's curve (tighter as RATE rises: half
+a wave to twelve across the screen, not to scale), the filter's curve,
 the scale's notes. FX and GLO show larger values; GLO also the audio load, the short name (fft) and the version.
 
 ### SEQ
@@ -67,6 +73,11 @@ The name fm1-firmware-thing and the version for about a second.
 - Voice: a sample player with linear interpolation, start and loop points, a crossfade at the loop (up to a quarter of it,
   46 ms at most; none for a sample marked seamless and played whole), a 12 dB low-pass filter with resonance (60 Hz..19 kHz,
   up to a 16 dB peak), an ADSR envelope (squared; its times are for the way over the full range). One LFO per preset, shared by all voices.
+- GRAIN, the fourth loop mode: a voice is a cloud of short pieces of the sample, each under a smooth window, at the
+  note's pitch. They begin around a place that moves through the start / loop region at SCAN's speed (-100..+100 % of the
+  recording's own; 0: frozen), whatever the pitch. SIZE 5..450 ms (half the sample at most), DENSITY 0.25..4 at a time,
+  SPREAD how far from the place (up to half the sample each way) and how unevenly in time they begin. The LFO on START
+  moves the place. With two at a time at SCAN 100 % and the root note the cloud gives back the recording itself.
 - Samples: mono, 22 050 Hz, 8 bits, in flash. Planned limit 440 KB, about 20 s in all, shared by up to 24 samples (0.8 s each on average). 4-bit ADPCM would
   roughly double the time but makes free start points and ping-pong loops harder: only if the space is needed.
 - `assets/samples/*.wav` are converted at build time (`tools/gen_samples.py`): mixed to mono, resampled, normalised,
@@ -127,4 +138,5 @@ samples in one preset.
 3. The remaining recordings; the placeholders out.
 4. Done: chorus and LFO; scales.
 5. Done: the sequencer.
-6. Polish, load and memory measurements, first install with recovery hardware at hand.
+6. Done: the GRAIN mode.
+7. Polish, load and memory measurements, first install with recovery hardware at hand.

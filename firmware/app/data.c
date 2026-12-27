@@ -12,11 +12,11 @@
 
 enum { V_START, V_LOOP, V_CUTOFF, V_CHORUS, V_CRATE, V_CDEPTH, V_WIDTH, V_ATT, V_DEC, V_SUS, V_REL, V_LRATE, V_LDEPTH,
        V_LSHAPE, V_LTARGET, V_TUNE, V_FINE, V_RESO, V_LEVEL, V_SCALE, V_ROOT, V_TEMPO, V_GATE, V_SWING, V_LENGTH,
-       V_MODE, NV };
+       V_MODE, V_GSIZE, V_GSPREAD, V_GDENS, V_GSCAN, NV };
 enum { G_CHANNEL, G_PALETTE, G_LEDS, NG };
-enum { MODE_FORWARD, MODE_PINGPONG, MODE_ONESHOT, NMODE };
+enum { MODE_FORWARD, MODE_PINGPONG, MODE_ONESHOT, MODE_GRAIN, NMODE };
 enum { ST_REST, ST_NOTE, ST_TIE, NSTEP };
-enum { F_INT, F_PCT, F_SIGN, F_CENT, F_ATT, F_REL, F_HZ, F_BPM, F_LIST, F_CHAN };
+enum { F_INT, F_PCT, F_SIGN, F_CENT, F_ATT, F_REL, F_HZ, F_BPM, F_LIST, F_CHAN, F_DENS, F_SPCT };
 _Static_assert(NV <= V_MAX, "the parameters fit the stored array");
 
 typedef struct { const char *name; int16_t lo, hi, def; uint8_t fmt; const char *const *list; } param_t;
@@ -24,7 +24,7 @@ static const char *const L_SHAPE[] = {"SINE", "TRI", "RANDOM"};
 static const char *const L_TARGET[] = {"START", "FILTER", "PITCH", "LEVEL"};
 static const char *const L_SCALE[] = {"CHROM", "MAJOR", "MINOR", "PENTA", "WHOLE"};
 static const char *const L_NOTE[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-static const char *const L_MODE[] = {"FORWARD", "PING-PONG", "ONE SHOT"};
+static const char *const L_MODE[] = {"FORWARD", "PING-PONG", "ONE SHOT", "GRAIN"};
 static const char *const L_ONOFF[] = {"OFF", "ON"};
 static const char *const L_STEP[] = {"REST", "NOTE", "TIE"};
 static const param_t PARAM[NV] = {
@@ -40,7 +40,9 @@ static const param_t PARAM[NV] = {
     [V_LEVEL] = {"LEVEL", 0, 100, 80, F_PCT, 0},     [V_SCALE] = {"SCALE", 0, 4, 0, F_LIST, L_SCALE},
     [V_ROOT] = {"ROOT", 0, 11, 0, F_LIST, L_NOTE},   [V_TEMPO] = {"TEMPO", 30, 240, 90, F_BPM, 0},
     [V_GATE] = {"GATE", 5, 100, 80, F_PCT, 0},       [V_SWING] = {"SWING", 50, 75, 50, F_PCT, 0},
-    [V_LENGTH] = {"LENGTH", 1, 16, 16, F_INT, 0},    [V_MODE] = {"MODE", 0, 2, 0, F_LIST, L_MODE},
+    [V_LENGTH] = {"LENGTH", 1, 16, 16, F_INT, 0},    [V_MODE] = {"MODE", 0, 3, 0, F_LIST, L_MODE},
+    [V_GSIZE] = {"SIZE", 0, 52, 36, F_REL, 0},       [V_GSPREAD] = {"SPREAD", 0, 100, 15, F_PCT, 0},
+    [V_GDENS] = {"DENSITY", 0, 32, 28, F_DENS, 0},   [V_GSCAN] = {"SCAN", -100, 100, 10, F_SPCT, 0},
 };
 static const param_t GLOBAL[NG] = {
     [G_CHANNEL] = {"MIDI CH", 0, 16, 0, F_CHAN, 0},
@@ -82,11 +84,12 @@ static int32_t scale_note(int32_t note)
     return n;
 }
 
+#define PRESET_VERSION 2u                        /* 2: the GRAIN parameters */
 static void preset_default(preset_t *p)
 {
     uint32_t i;
     memset(p, 0, sizeof *p);
-    p->version = 1;
+    p->version = PRESET_VERSION;
     p->smp_id = SMP[0].id;
     for (i = 0; i < NV; i++)
         p->v[i] = PARAM[i].def;
@@ -95,6 +98,11 @@ static void preset_default(preset_t *p)
 static void preset_check(preset_t *p)            /* never trust what was stored */
 {
     uint32_t i, k;
+    if (p->version < 2u) {
+        for (i = V_GSIZE; i <= V_GSCAN; i++)
+            p->v[i] = PARAM[i].def;
+        p->version = PRESET_VERSION;
+    }
     for (i = 0; i < NV; i++)
         p->v[i] = (int16_t)clampi(p->v[i], PARAM[i].lo, PARAM[i].hi);
     for (i = 0; i < STEPS; i++) {
@@ -186,15 +194,21 @@ static void param_text(char *b, const param_t *p, int32_t v)     /* b: 12 bytes 
         b[0] = '0';
         fmt_fix(exp8(2, (uint32_t)v) < 100u ? b + 1 : b, (int32_t)exp8(2, (uint32_t)v), 2);
         return;
+    case F_DENS:                                 /* 0.25 .. 4 grains at a time */
+        b[0] = '0';
+        fmt_fix(exp8(25, (uint32_t)v) < 100u ? b + 1 : b, (int32_t)exp8(25, (uint32_t)v), 2);
+        return;
     case F_CHAN:
         if (!v) {
             str_cpy(b, "ALL", 12);
             return;
         }
         break;
-    case F_SIGN: case F_CENT:
+    case F_SIGN: case F_CENT: case F_SPCT:
         b[0] = '+';
         fmt_int(v > 0 ? b + 1 : b, v);
+        if (p->fmt == F_SPCT)
+            add(b, "%", 12);
         return;
     }
     fmt_int(b, v);
