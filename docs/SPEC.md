@@ -5,7 +5,7 @@
 fm1-firmware-thing (fft for short) is a texture and drone sampler for the M-VAVE FM-1. It plays short recordings
 built into the firmware as pitched, looping sounds, up to 8 at once. Notes can be latched to build layers of drone, shaped with a filter, an
 envelope, an LFO and a stereo chorus. A 16-step sequencer, stored with each preset, plays chords under the hands.
-The recordings are the author's own WAV files. The FM-1 has no audio input: fft plays samples, it does not record.
+The recordings are the author's own WAV files. The FM-1 has no audio input: fft plays samples, it records only itself (resampling).
 
 ## Controls
 
@@ -18,9 +18,9 @@ The recordings are the author's own WAV files. The FM-1 has no audio input: fft 
 | FX, ENV, LFO, EDIT, SCL, GLO | Their pages; pressed again: back to HOME |
 | SEQ | Sequencer page; pressed again: back to HOME |
 | PLAY | Start / stop the sequence, on any page |
-| REC | Step entry on / off; opens the SEQ page |
+| REC | On the SEQ page: step entry on / off. On any other: the RESAMPLE page; again there: records what plays |
 | SAVE | Once: asks which slot (PRESETS chooses, the current one is offered); again: stores the preset and settings. Any page button cancels |
-| SELECT | Choose the sample; on the SEQ page: move the step cursor |
+| SELECT | Choose the sound: the built-in ones, then the resampled ones by number; on the SEQ page: move the step cursor |
 | ALGORITHM | Loop mode: FORWARD, PING-PONG, ONE SHOT, GRAIN; on the SEQ page: step type NOTE, TIE, REST |
 | PRESETS | Load preset 1..32 |
 | KNOB 1..4 | The four values of the current page |
@@ -30,9 +30,10 @@ The recordings are the author's own WAV files. The FM-1 has no audio input: fft 
 | --- | --- | --- | --- | --- |
 | HOME | Start | Loop length | Filter cutoff | Chorus amount |
 | GRAINS | Size | Spread | Density | Scan |
+| RESAMPLE | Length: 0.25, 0.5, 1 s | - | - | - |
 | FX | Chorus rate | Chorus depth | Chorus amount | Stereo width |
 | ENV | Attack | Decay | Sustain | Release |
-| LFO | Rate | Depth | Shape: sine, triangle, random | Target: start, filter, pitch, level |
+| LFO | Rate | Depth | Shape: sine, triangle, random | Target: start, filter, pitch, level; in GRAIN mode also size, density, spread, scan |
 | EDIT | Tune, semitones | Fine tune | Filter resonance | Preset level |
 | SCL | Scale: chromatic, major, minor, pentatonic, whole tone | Root | - | - |
 | GLO | MIDI channel: all, 1..16 | Palette | LEDs on / off | - |
@@ -60,6 +61,9 @@ the scale's notes. FX and GLO show larger values; GLO also the audio load, the s
 Two rows of 8 step cells: empty, note, tie; the cursor framed, the playing step lit. Under them the notes of the
 cursor's step by name.
 
+### RESAMPLE
+The length, large; REC: RECORD, PLAY A NOTE (armed, nothing sounds yet) or RECORDING. Then HOME with the new sound.
+
 ### SAVE
 The target slot, whether it is used, and the result: SAVED or SAVE FAILED.
 
@@ -78,6 +82,11 @@ The name fm1-firmware-thing and the version for about a second.
   recording's own; 0: frozen), whatever the pitch. SIZE 5..450 ms (half the sample at most), DENSITY 0.25..4 at a time,
   SPREAD how far from the place (up to half the sample each way) and how unevenly in time they begin. The LFO on START
   moves the place. With two at a time at SCAN 100 % and the root note the cloud gives back the recording itself.
+- Resampling: the mix after the chorus (before LEVEL and MASTER, the LFO's tremolo in it) recorded from the first sound
+  on, as a new sound for the keys: mono, 22 050 Hz, 8 bits, dithered, brought to full level, root C4, chosen at once.
+  Names fft-1, fft-2, ... since power-on. In RAM: the last ten or so are kept (one that plays or is chosen is never
+  overwritten), all are lost at power-off. A preset stores only which one it used and says NO SAMPLE when it is gone;
+  SAVE warns of it. Silence is not kept.
 - Samples: mono, 22 050 Hz, 8 bits, in flash. Planned limit 440 KB, about 20 s in all, shared by up to 24 samples (0.8 s each on average). 4-bit ADPCM would
   roughly double the time but makes free start points and ping-pong loops harder: only if the space is needed.
 - `assets/samples/*.wav` are converted at build time (`tools/gen_samples.py`): mixed to mono, resampled, normalised,
@@ -88,7 +97,8 @@ The name fm1-firmware-thing and the version for about a second.
 - Ranges: attack and decay 2 ms..10 s, release 5 ms..20 s, LFO 0.02..10 Hz, tune +-24 semitones, fine +-50 cents.
 - LFO: one per preset, always running. Sine, triangle or random (drifts to a new value every period). DEPTH 100 % is half
   the sample each way for the start, half the filter's dial (~4 octaves), an octave each way for the pitch (depth squared:
-  10 % is 12 cents), down to silence for the level. A moved start is heard when the loop comes round.
+  10 % is 12 cents), down to silence for the level, half the dial for
+  size, density, spread and scan (heard from the next grain on). A moved start is heard when the loop comes round.
 - Effect: stereo chorus on the mix, two taps swept against each other around 12 ms; at most half wet; the sweep narrows
   at high rates so the detuning stays below 3 %. No other effects.
 - Scale: the keys (and step entry) give the scale note at or just below the key; MIDI notes play as sent.
@@ -127,7 +137,7 @@ The name fm1-firmware-thing and the version for about a second.
 
 ## Out of scope for v1
 
-Recording, sample upload over USB, MIDI CCs, MIDI clock, MIDI out, arpeggiator, delay, reverb, distortion, songs, several
+Recording from outside (the FM-1 has no input), sample upload over USB, MIDI CCs, MIDI clock, MIDI out, arpeggiator, delay, reverb, distortion, songs, several
 samples in one preset.
 
 ## Milestones
@@ -138,5 +148,5 @@ samples in one preset.
 3. The remaining recordings; the placeholders out.
 4. Done: chorus and LFO; scales.
 5. Done: the sequencer.
-6. Done: the GRAIN mode.
+6. Done: the GRAIN mode; resampling.
 7. Polish, load and memory measurements, first install with recovery hardware at hand.

@@ -12,7 +12,7 @@
 _Static_assert(CTL == 32, "voice_render's gain steps assume 32 frames");
 #define LOOP_MIN 256u                            /* samples: longer than one step at INC_MAX */
 #define INC_MAX (16u << 16)
-enum { LT_START, LT_FILTER, LT_PITCH, LT_LEVEL };    /* L_TARGET */
+enum { LT_START, LT_FILTER, LT_PITCH, LT_LEVEL, LT_SIZE, LT_DENS, LT_SPREAD, LT_SCAN };    /* L_TARGET */
 #define CHO_N 2048u                              /* the chorus's delay line, frames (a power of two) */
 #define CHO_MID (530 << 8)                       /* its middle delay, 12 ms, Q8 */
 #define CHO_SWEEP (220 << 8)                     /* the widest sweep each way, 5 ms */
@@ -124,7 +124,7 @@ static uint32_t note_inc(uint32_t note, const smp_t *s)          /* with the pre
 
 static void voice_region(voice_t *v)             /* the preset's start and loop, for a voice of the preset's sample */
 {
-    uint32_t len = SMP[v->smp].len, start, n, i;
+    uint32_t len = smp(v->smp)->len, start, n, i;
     int32_t at = cur.v[V_START] * 32768 / 100 + lfo_to(LT_START) / 2;     /* the LFO: up to half the sample each way */
     int fading = v->fade && v->pos >= (int32_t)(v->end - v->fade) && v->pos < (int32_t)v->end;
     if (fading && v->mode == (uint8_t)cur.v[V_MODE])
@@ -152,7 +152,7 @@ static void voice_region(voice_t *v)             /* the preset's start and loop,
     v->end = start + n;
     v->mode = (uint8_t)cur.v[V_MODE];
     v->fade = 0;
-    if (v->mode == MODE_FORWARD && !(SMP[v->smp].seamless && n == len)) {     /* a quarter of the loop at most */
+    if (v->mode == MODE_FORWARD && !(smp(v->smp)->seamless && n == len)) {     /* a quarter of the loop at most */
         uint32_t l = FADE_LOG2;
         while ((4u << l) > n)
             l--;
@@ -380,11 +380,18 @@ static int32_t grain_rnd(void)                   /* -32768 .. 32767 */
     return (int32_t)(snd.grain_rnd >> 16) - 32768;
 }
 
+/* a GRAIN parameter with the LFO on it: half its dial each way */
+static int32_t grain_val(uint32_t v, int32_t target)
+{
+    int32_t lo = PARAM[v].lo, hi = PARAM[v].hi;
+    return clampi(cur.v[v] + lfo_to(target) * (hi - lo) / 65536, lo, hi);
+}
+
 static void grain_start(voice_t *v, int32_t wait, int32_t scan)
 {
     static const uint16_t GAIN[9] = {32767, 31379, 30048, 28774, 27554, 26385, 25266, 24194, 23170};   /* 2^(-i/16) */
-    const smp_t *s = &SMP[v->smp];
-    uint32_t dens = (uint32_t)cur.v[V_GDENS], spread = (uint32_t)cur.v[V_GSPREAD], i, f, most, inc = v->inc, last;
+    const smp_t *s = smp(v->smp);
+    uint32_t dens = (uint32_t)grain_val(V_GDENS, LT_DENS), spread = (uint32_t)grain_val(V_GSPREAD, LT_SPREAD), i, f, most, inc = v->inc, last;
     int32_t at, fr, gap;
     grain_t *g = 0;
     for (i = 0; i < NGRAIN; i++)
@@ -392,7 +399,7 @@ static void grain_start(voice_t *v, int32_t wait, int32_t scan)
             g = &v->g[i];
     if (!g)
         return;                                  /* (crowded: the next block tries again) */
-    f = exp8(5, (uint32_t)cur.v[V_GSIZE]) * 441u / 10u;          /* frames */
+    f = exp8(5, (uint32_t)grain_val(V_GSIZE, LT_SIZE)) * 441u / 10u;          /* frames */
     most = s->len / 2u * 256u / ((inc >> 8) + 1u);
     f = f > most ? most : f;                     /* half the sample at most: room to move */
     if (f < CTL) {
@@ -425,7 +432,7 @@ static void grain_start(voice_t *v, int32_t wait, int32_t scan)
 /* (noinline: a hot loop, watched by name in tests/target_budget.txt) */
 static __attribute__((noinline)) void grain_fill(voice_t *v, int32_t *src, uint32_t n)
 {
-    int32_t scan = 32768 * cur.v[V_GSCAN] / 100, len = (int32_t)(v->end - v->start), at = v->pos - (int32_t)v->start, fr;
+    int32_t scan = 32768 * grain_val(V_GSCAN, LT_SCAN) / 100, len = (int32_t)(v->end - v->start), at = v->pos - (int32_t)v->start, fr;
     uint32_t i, k;
     at %= len;                                   /* (the region may have moved) */
     v->pos = (int32_t)v->start + (at < 0 ? at + len : at);
@@ -470,7 +477,7 @@ static __attribute__((noinline)) void grain_fill(voice_t *v, int32_t *src, uint3
  * shot ends */
 static __attribute__((noinline)) uint32_t loop_fill(voice_t *v, int32_t *src, uint32_t n)
 {
-    const int8_t *d = SMP[v->smp].d;
+    const int8_t *d = smp(v->smp)->d;
     int32_t pos = v->pos, start = (int32_t)v->start, end = (int32_t)v->end, fade = end - (int32_t)v->fade, fsh = v->fsh;
     uint32_t frac = v->frac, inc = v->inc, i;
     if (pos >= end || pos < 0) {                 /* the region moved away from under it */
@@ -632,10 +639,13 @@ static __attribute__((noinline)) void chorus(const int32_t *s, int32_t *out, uin
     snd.cho_dr += sr;
 }
 
+#include "resample.c"
+
 static void app_audio(int32_t *out, uint32_t n)
 {
     static int32_t mix[CTL];
     uint32_t pkt, i, k, keys = fm1_in.notes, lit = 0;
+    int any = 0;
     int32_t want, step, level, trem, low = KEY0 + 12 * snd.oct;
     while (midi_in_take(&pkt, 0))
         snd_midi(pkt);
@@ -654,9 +664,10 @@ static void app_audio(int32_t *out, uint32_t n)
         voice_t *v = &snd.v[k];
         if (!v->on)
             continue;
+        any = 1;
         if (v->smp == cur_smp) {                 /* (a voice of the sample before keeps its region while it fades) */
             voice_region(v);
-            v->inc = note_inc(v->note, &SMP[v->smp]);
+            v->inc = note_inc(v->note, smp(v->smp));
         }
         voice_render(v, mix, n);
         if (v->gate && v->note >= low && v->note < low + 27)
@@ -675,6 +686,7 @@ static void app_audio(int32_t *out, uint32_t n)
     snd.declick += snd.tail;
     snd.tail = 0;
     chorus(mix, out, n);
+    rs_take(out, trem, any);
     for (i = 0; i < n; i++) {
         int32_t l, r;
         level += step;
@@ -688,6 +700,7 @@ static void app_audio(int32_t *out, uint32_t n)
 
 static void app_audio_stop(void)
 {
+    rs.state = RS_IDLE;
     seq.run = 0;                                 /* (or the next step would sound again) */
     snd.stop_req = 1;
 }

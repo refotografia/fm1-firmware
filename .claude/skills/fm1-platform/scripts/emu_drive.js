@@ -26,6 +26,7 @@ const STEPS = [
   ['button', 'EDIT', 200],
   ['button', 'SCL', 200],
   ['button', 'GLO', 200],
+  ['button', 'SEQ', 200],
   ['button', 'REC', 200],
   ['key', 'z', 300],
   ['key', 'c', 300],

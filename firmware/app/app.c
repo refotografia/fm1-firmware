@@ -30,6 +30,8 @@ static void page_go(uint32_t page)
     }
     ui.result = 0;
     ui.page = (uint8_t)page;
+    if (page != PG_RSMP && rs.state == RS_ARM)   /* armed, and nothing came */
+        rs.state = RS_IDLE;
     if (page != PG_SEQ && rec.on) {              /* step entry lives on the SEQ page */
         rec.on = 0;
         rec_reset();
@@ -66,11 +68,14 @@ static void app_buttons(uint32_t pressed)
     if (pressed & panel_mask(B_PLAY))
         seq.run ^= 1u;
     if (pressed & panel_mask(B_REC)) {
-        uint32_t on = !rec.on;
-        if (on)
-            page_go(PG_SEQ);
-        rec.on = (uint8_t)on;
-        rec_reset();
+        if (ui.page == PG_SEQ) {                 /* REC: steps there, sound anywhere else */
+            rec.on ^= 1u;
+            rec_reset();
+        } else if (ui.page != PG_RSMP) {
+            page_go(PG_RSMP);
+            rs.silent = 0;
+        } else
+            rs_button();
     }
     if (!panel_held(B_OCTDN) || !panel_held(B_OCTUP)) {   /* (both: the platform's recovery hold) */
         if (pressed & panel_mask(B_OCTDN))
@@ -98,10 +103,10 @@ static void app_knobs(void)
         rec.cursor = (uint8_t)wrap(rec.cursor + s, cur.v[V_LENGTH]);
         rec_reset();
     } else if (s && ui.page != PG_SAVE) {
-        cur_smp = (uint8_t)wrap(cur_smp + s, SMP_N);
-        cur.smp_id = SMP[cur_smp].id;
-        smp_missing = 0;
-        dirty = 1;
+        uint32_t to = cur_smp;
+        for (k = s < 0 ? -s : s; k; k--)
+            to = smp_next(to, s > 0);
+        smp_choose(to);
     }
     s = panel_enc(EN_ALGO);
     if (s && ui.page == PG_SEQ)
@@ -120,7 +125,7 @@ static void app_knobs(void)
         *v = (int16_t)clampi(was + s, p->lo, p->hi);
         if (*v == was)
             continue;
-        if (ui.page != PG_GLO)
+        if (ui.page != PG_GLO && ui.page != PG_RSMP)
             dirty = 1;
         else if (v == &set.g[G_PALETTE]) {
             palette_set((uint32_t)*v);
@@ -191,6 +196,8 @@ static void app_frame(void)
     }
     app_buttons(pressed);
     app_knobs();
+    if (rs_finish() && ui.page == PG_RSMP)       /* the new sound: there it is */
+        page_go(PG_HOME);
     snd.keys_off = ui.page == PG_SEQ && !rec.on;
     if (snd.keys_off)
         for (i = 0; i < STEPS; i++)

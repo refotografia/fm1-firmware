@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Guilherme Maranhão */
 /* The screens (main loop). Four strips, each drawn only when its signature changes: the header (preset, sample, HOLD
  * PLAY REC), the middle (what the page shapes), the play position under the waveform, the four knobs. */
-enum { PG_HOME, PG_FX, PG_ENV, PG_LFO, PG_EDIT, PG_SCL, PG_GLO, PG_SEQ, PG_SAVE, PG_GRAIN, NPAGE };
+enum { PG_HOME, PG_FX, PG_ENV, PG_LFO, PG_EDIT, PG_SCL, PG_GLO, PG_SEQ, PG_SAVE, PG_GRAIN, PG_RSMP, NPAGE };
 #define NONE 255u
 #define SPLASH_MS 1000u
 #define HEAD_H 26u
@@ -23,6 +23,7 @@ static const struct { const char *name; uint8_t btn, v[4]; } PAGE[NPAGE] = {   /
     [PG_GLO] = {"GLOBAL", B_GLO, {G_CHANNEL, G_PALETTE, G_LEDS, NONE}},
     [PG_SEQ] = {"SEQUENCE", B_SEQ, {V_TEMPO, V_GATE, V_SWING, V_LENGTH}},
     [PG_GRAIN] = {"GRAINS", B_HOME, {V_GSIZE, V_GSPREAD, V_GDENS, V_GSCAN}},     /* HOME again, in GRAIN mode */
+    [PG_RSMP] = {"RESAMPLE", B_REC, {0, NONE, NONE, NONE}},      /* KNOB 1: resample.c RS_LEN */
     [PG_SAVE] = {"SAVE", B_SAVE, {NONE, NONE, NONE, NONE}},
 };
 
@@ -48,6 +49,10 @@ static const param_t *knob_param(uint32_t k, int16_t **v)
     uint32_t i = PAGE[ui.page].v[k];
     if (i == NONE)
         return 0;
+    if (ui.page == PG_RSMP) {
+        *v = &rs.len;
+        return &RS_LEN;
+    }
     *v = ui.page == PG_GLO ? &set.g[i] : &cur.v[i];
     return ui.page == PG_GLO ? &GLOBAL[i] : &PARAM[i];
 }
@@ -62,8 +67,8 @@ static void draw_head(void)
     b[3] = dirty ? '*' : 0;
     b[4] = 0;
     cv_text(6, 4, &AF_M, b, T_ACCENT);
-    cv_text_fit(46, 6, &AF_S, smp_missing ? "NO SAMPLE" : SMP[cur_smp].name, smp_missing ? T_REC : T_TEXT, T_BG, 88);
-    x = cv_text_r(234, 6, &AF_S, "REC", rec.on ? T_REC : T_DIM, T_BG);
+    cv_text_fit(46, 6, &AF_S, smp_missing ? "NO SAMPLE" : smp(cur_smp)->name, smp_missing ? T_REC : T_TEXT, T_BG, 88);
+    x = cv_text_r(234, 6, &AF_S, "REC", rec.on || rs.state != RS_IDLE ? T_REC : T_DIM, T_BG);
     x = cv_text_r(x - 8, 6, &AF_S, "PLAY", seq.run ? T_ACCENT : T_DIM, T_BG);
     cv_text_r(x - 8, 6, &AF_S, "HOLD", snd.hold ? T_ACCENT : T_DIM, T_BG);
     cv_blit(0, 0);
@@ -71,7 +76,7 @@ static void draw_head(void)
 
 static void draw_wave(void)      /* the sample, the region that plays bright; GRAINS: also as far as SPREAD reaches */
 {
-    const smp_t *s = &SMP[cur_smp];
+    const smp_t *s = smp(cur_smp);
     voice_t r;
     uint32_t i, far = ui.page == PG_GRAIN ? s->len / 200u * (uint32_t)cur.v[V_GSPREAD] : 0u;
     memset(&r, 0, sizeof r);
@@ -185,12 +190,24 @@ static void draw_steps(void)
     cv_text(6, 97, &AF_M, b, T_TEXT);
 }
 
+static void draw_resample(void)
+{
+    static const char *const LEN[3] = {"0.25", "0.50", "1.00"};
+    uint32_t st = rs.state;
+    cv_text_in(0, 30, 240, &AF_L, LEN[rs.len], st == RS_IDLE ? T_THEME : T_REC, T_BG);
+    cv_text_in(0, 60, 240, &AF_S, rs.len == 2 ? "SECOND" : "SECONDS", T_MID, T_BG);
+    cv_text_in(0, 88, 240, &AF_M, st == RS_ARM ? "PLAY A NOTE" : st != RS_IDLE ? "RECORDING" : rs.silent ? "SILENCE: NOT KEPT" : "REC: RECORD",
+               st != RS_IDLE || rs.silent ? T_REC : T_TEXT, T_BG);
+}
+
 static void draw_save(void)
 {
     char b[4];
     b[0] = (char)('0' + (ui.slot + 1u) / 10u);
     b[1] = (char)('0' + (ui.slot + 1u) % 10u);
     b[2] = 0;
+    if (cur_smp >= SMP_N)                        /* the preset is stored, the sound cannot be */
+        cv_text_r(234, 0, &AF_S, "SOUND LOST AT POWER-OFF", T_REC, T_BG);
     cv_text_in(0, 30, 240, &AF_S, "STORE IN PRESET", T_MID, T_BG);
     cv_text_in(0, 50, 240, &AF_L, b, T_ACCENT, T_BG);
     cv_text_in(0, 94, 240, &AF_M, ui.result > 0 ? "SAVED" : ui.result < 0 ? "SAVE FAILED" : ui.slot_used ? "REPLACES A PRESET" : "EMPTY",
@@ -246,7 +263,12 @@ static void draw_mid(void)
         draw_two("RATE, HZ", a, "AMOUNT, %", b);
         break;
     case PG_ENV: draw_env(); break;
-    case PG_LFO: draw_lfo(); break;
+    case PG_LFO:
+        if (cur.v[V_LTARGET] >= LT_SIZE && cur.v[V_MODE] != MODE_GRAIN)
+            cv_text_r(234, 0, &AF_S, "ONLY IN GRAIN MODE", T_REC, T_BG);
+        draw_lfo();
+        break;
+    case PG_RSMP: draw_resample(); break;
     case PG_EDIT: draw_filter(); break;
     case PG_SCL: draw_scale(); break;
     case PG_GLO:
@@ -265,7 +287,7 @@ static void draw_mid(void)
 
 static uint32_t strip_x(int32_t at)              /* a place in the sample: its x under the waveform */
 {
-    uint32_t p = (uint32_t)(at < 0 ? 0 : at) / 64u * 116u / (SMP[cur_smp].len / 64u);
+    uint32_t p = (uint32_t)(at < 0 ? 0 : at) / 64u * 116u / (smp(cur_smp)->len / 64u);
     return 4u + 2u * (p > 115u ? 115u : p);
 }
 
@@ -281,7 +303,7 @@ static uint32_t pos_read(uint8_t x[1u + NGRAIN])
     if (v->mode == MODE_GRAIN)
         for (i = 0; i < NGRAIN; i++)
             if (v->g[i].left)
-                x[1u + i] = (uint8_t)strip_x((int32_t)(v->g[i].d - SMP[cur_smp].d));
+                x[1u + i] = (uint8_t)strip_x((int32_t)(v->g[i].d - smp(cur_smp)->d));
     for (i = 0; i <= NGRAIN; i++)
         h = h * 251u + x[i];
     return h | 1u;
@@ -345,7 +367,7 @@ static void ui_draw(void)
         return;
     }
     s[0] = sig_add(sig_add(sig_add(sig_add(h, set.preset | (uint32_t)dirty << 8), cur_smp | (uint32_t)smp_missing << 8),
-                           rec.on), (uint32_t)seq.run | (uint32_t)snd.hold << 1) | 1u;
+                           (uint32_t)rec.on | (uint32_t)(rs.state != RS_IDLE) << 1), (uint32_t)seq.run | (uint32_t)snd.hold << 1) | 1u;
     h = sig_add(h, ui.page);
     s[1] = sig_mem(sig_mem(h, cur.v, sizeof cur.v), set.g, sizeof set.g);
     s[3] = s[1] = sig_add(s[1], (uint32_t)(ui.result + 1)) | 1u;
@@ -354,9 +376,12 @@ static void ui_draw(void)
         load_read();
         s[1] = sig_add(s[1], ui.load);
     }
+    if (ui.page == PG_RSMP)
+        s[3] = s[1] = sig_add(s[1], (uint32_t)rs.len | (uint32_t)rs.state << 4 | (uint32_t)rs.silent << 8);
     if (ui.page == PG_SEQ)
         s[1] = sig_add(sig_mem(s[1], cur.step, sizeof cur.step), rec.cursor | (uint32_t)rec.on << 8 | (seq.run ? seq.step + 1u : 0u) << 16);
     s[1] |= 1u;
+    s[3] |= 1u;
     x = pos_read(px);
     s[2] = x ? x | 2u : 1u;
     if (s[0] != ui.sig[0])

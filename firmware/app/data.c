@@ -3,7 +3,7 @@
 /* What a preset and the settings are: the parameters (their ranges, defaults, how they read on the screen), the
  * 16-step pattern, and their records in flash. Main loop writes, the audio ISR only reads single values.
  * Stored formats are append-only: new parameters go at the end of the enum (V_MAX leaves room), a sample is stored by
- * its id (tools/gen_samples.py), slots keep their meaning. */
+ * its id (tools/gen_samples.py), slots keep their meaning. The sounds: SMP, then the ones resampled into RAM. */
 #define PRESETS 32u
 #define SLOT_SETTINGS 32u                        /* slots 0..31: the presets; 33..35 free */
 #define STEPS 16u
@@ -21,7 +21,7 @@ _Static_assert(NV <= V_MAX, "the parameters fit the stored array");
 
 typedef struct { const char *name; int16_t lo, hi, def; uint8_t fmt; const char *const *list; } param_t;
 static const char *const L_SHAPE[] = {"SINE", "TRI", "RANDOM"};
-static const char *const L_TARGET[] = {"START", "FILTER", "PITCH", "LEVEL"};
+static const char *const L_TARGET[] = {"START", "FILTER", "PITCH", "LEVEL", "SIZE", "DENSITY", "SPREAD", "SCAN"};
 static const char *const L_SCALE[] = {"CHROM", "MAJOR", "MINOR", "PENTA", "WHOLE"};
 static const char *const L_NOTE[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 static const char *const L_MODE[] = {"FORWARD", "PING-PONG", "ONE SHOT", "GRAIN"};
@@ -35,7 +35,7 @@ static const param_t PARAM[NV] = {
     [V_DEC] = {"DECAY", 0, 98, 64, F_ATT, 0},        [V_SUS] = {"SUSTAIN", 0, 100, 100, F_PCT, 0},
     [V_REL] = {"RELEASE", 0, 96, 56, F_REL, 0},      [V_LRATE] = {"RATE", 0, 72, 24, F_HZ, 0},
     [V_LDEPTH] = {"DEPTH", 0, 100, 0, F_PCT, 0},     [V_LSHAPE] = {"SHAPE", 0, 2, 0, F_LIST, L_SHAPE},
-    [V_LTARGET] = {"TARGET", 0, 3, 1, F_LIST, L_TARGET}, [V_TUNE] = {"TUNE", -24, 24, 0, F_SIGN, 0},
+    [V_LTARGET] = {"TARGET", 0, 7, 1, F_LIST, L_TARGET}, [V_TUNE] = {"TUNE", -24, 24, 0, F_SIGN, 0},
     [V_FINE] = {"FINE", -50, 50, 0, F_CENT, 0},      [V_RESO] = {"RESO", 0, 100, 0, F_PCT, 0},
     [V_LEVEL] = {"LEVEL", 0, 100, 80, F_PCT, 0},     [V_SCALE] = {"SCALE", 0, 4, 0, F_LIST, L_SCALE},
     [V_ROOT] = {"ROOT", 0, 11, 0, F_LIST, L_NOTE},   [V_TEMPO] = {"TEMPO", 30, 240, 90, F_BPM, 0},
@@ -61,9 +61,40 @@ typedef struct { uint16_t version; uint8_t preset, spare; int16_t g[8]; } settin
 
 static preset_t cur;                             /* what plays and what the pages edit */
 static settings_t set;
-static uint8_t cur_smp;                          /* cur's sample: index into SMP */
+static uint8_t cur_smp;                          /* cur's sound: smp()'s index */
 static uint8_t dirty;                            /* edits not saved */
 static uint8_t smp_missing;                      /* the preset's sample is not in this build: the first one plays */
+
+#define RAM_N 10u                                /* resampled sounds (resample.c); 1 s each at most */
+#define RAM_MAX 22050u
+#define RAM_ID 128u                              /* their ids: 128 .. 255, never a built-in sound's */
+typedef struct { smp_t s; uint32_t num; char name[16]; uint8_t ov[SMP_OV_N]; } ram_t;    /* num 0: empty */
+static ram_t ram[RAM_N];
+static int8_t ram_d[RAM_N][RAM_MAX] __attribute__((section(".pool")));
+
+static const smp_t *smp(uint32_t i) { return i < SMP_N ? &SMP[i] : &ram[i - SMP_N].s; }
+
+static void smp_choose(uint32_t i)
+{
+    cur_smp = (uint8_t)i;
+    cur.smp_id = smp(i)->id;
+    smp_missing = 0;
+    dirty = 1;
+}
+
+/* the sound after or before i, round and round: the built-in ones, then the resampled ones by their number */
+static uint32_t smp_next(uint32_t i, int up)
+{
+    uint32_t at = i < SMP_N ? 0u : ram[i - SMP_N].num, k, best = RAM_N;
+    if (i < SMP_N && (up ? i + 1u < SMP_N : i > 0u))
+        return up ? i + 1u : i - 1u;
+    for (k = 0; k < RAM_N; k++) {
+        uint32_t n = ram[k].num;
+        if (n && (up ? n > at : !at || n < at) && (best == RAM_N || (up ? n < ram[best].num : n > ram[best].num)))
+            best = k;
+    }
+    return best < RAM_N ? SMP_N + best : up ? 0u : SMP_N - 1u;
+}
 
 static const uint16_t SCALE[5] = {0xFFF, 0xAB5, 0x5AD, 0x295, 0x555};   /* bit n = n semitones above the root */
 
@@ -90,7 +121,7 @@ static void preset_default(preset_t *p)
     uint32_t i;
     memset(p, 0, sizeof *p);
     p->version = PRESET_VERSION;
-    p->smp_id = SMP[0].id;
+    p->smp_id = smp(0)->id;
     for (i = 0; i < NV; i++)
         p->v[i] = PARAM[i].def;
 }
@@ -122,8 +153,8 @@ static void preset_load(uint32_t i)              /* an empty slot gives the defa
     store_load(i, APP_ID, &p, sizeof p);
     preset_check(&p);
     smp_missing = 1;
-    for (k = 0; k < SMP_N; k++)
-        if (SMP[k].id == p.smp_id) {
+    for (k = 0; k < SMP_N + RAM_N; k++)
+        if (smp(k)->id == p.smp_id && smp(k)->len) {
             cur_smp = (uint8_t)k;
             smp_missing = 0;
         }

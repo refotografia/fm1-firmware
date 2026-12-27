@@ -4,7 +4,7 @@
 /* Host test of the app (firmware/app/) on the host platform (tests/host_platform.h): every screen (drawn, lazy, the
  * layout lint at the widest values), the controls of docs/SPEC.md, step entry, the presets and settings in flash
  * (SAVE, power-on, another app's data, damaged values, an unknown sample, no flash) and the sound (pitch, regions, loop
- * modes, grains, HOLD, eight voices and stealing, note offs, a lost MIDI stream, app_audio_stop, no clicks). Screens in
+ * modes, grains, resampling, HOLD, eight voices and stealing, note offs, a lost MIDI stream, app_audio_stop, no clicks). Screens in
  * build/shots/. Prove each new check can fail (break the code once, watch it go red).
  *   cc -O1 -Ibuild/gen -Ifirmware/src -Ifirmware/app -Itests -o build/host/app_test tests/app_test.c -lm
  *   build/host/app_test */
@@ -67,6 +67,8 @@ static void fresh(void)                                 /* a unit straight from 
     memset(&seq, 0, sizeof seq);
     memset(&rec, 0, sizeof rec);
     memset(&ui, 0, sizeof ui);
+    memset(&rs, 0, sizeof rs);
+    memset(ram, 0, sizeof ram);
     fm1_in.notes = fm1_in.buttons = 0;
     host_boot();
     fm1_ms += 1100u;
@@ -81,6 +83,8 @@ static void power_cycle(void)                           /* the app's RAM gone, t
 {
     memset(&snd, 0, sizeof snd);
     memset(&ui, 0, sizeof ui);
+    memset(&rs, 0, sizeof rs);
+    memset(ram, 0, sizeof ram);
     memset(&cur, 0, sizeof cur);
     memset(&set, 0, sizeof set);
     dirty = 0;
@@ -790,6 +794,7 @@ static void scales(void)
     host_render(buf, 64);
     check("MIDI notes play as sent", snd.v[snd.newest].note == 56u);
     host_midi(0x80, 56, 0);
+    press(B_SEQ);
     press(B_REC);
     key(3);
     check("step entry stores what sounded", cur.step[0].n == 1u && cur.step[0].note[0] == 55u);
@@ -964,6 +969,7 @@ static void sequencer(void)
 
     fresh();                                            /* played in and played back, through the panel alone */
     snappy();
+    press(B_SEQ);
     press(B_REC);
     key(7);
     key(11);
@@ -1328,6 +1334,223 @@ static void lfo_curve(void)
     check("... slow: half a wave; fast: twelve", n[0] <= 1u && n[1] >= 5u && n[1] <= 11u && n[2] >= 22u && n[2] <= 25u);
 }
 
+static void grain_lfo(void)
+{
+    static const uint8_t V[4] = {V_GSIZE, V_GDENS, V_GSPREAD, V_GSCAN};
+    static int32_t still[2 * 44032];
+    uint32_t k, i;
+    for (k = 0; k < 4u; k++) {
+        const param_t *p = &PARAM[V[k]];
+        int32_t lo = 1000, hi = -1000, x;
+        double d = 0;
+        int in = 1;
+        cloud();
+        cur.v[V[k]] = (int16_t)((p->lo + p->hi) / 2);
+        cur.v[V_LRATE] = 48;                            /* 1.28 Hz */
+        cur.v[V_LTARGET] = (int16_t)(LT_SIZE + k);
+        host_midi(0x90, 60, 100);
+        host_render(still, 44032);
+        cloud();
+        cur.v[V[k]] = (int16_t)((p->lo + p->hi) / 2);
+        cur.v[V_LRATE] = 48;
+        cur.v[V_LTARGET] = (int16_t)(LT_SIZE + k);
+        cur.v[V_LDEPTH] = 100;
+        host_midi(0x90, 60, 100);
+        for (i = 0; i < 44032u / CTL; i++) {
+            host_render(buf + 2u * CTL * i, CTL);
+            x = grain_val(V[k], LT_SIZE + (int32_t)k);
+            lo = x < lo ? x : lo;
+            hi = x > hi ? x : hi;
+        }
+        for (i = 0; i < 2u * 44032u; i++)
+            d += pow(buf[i] - still[i], 2);
+        in &= lo <= p->lo + 1 && hi >= p->hi - 1 && lo >= p->lo && hi <= p->hi;
+        check(L_TARGET[LT_SIZE + k], in && sqrt(d / (2 * 44032)) > rms(still, 44032) * 0.2);
+    }
+    fresh();
+    press(B_LFO);
+    turn(EN_K4, 3);
+    check("LFO: TARGET SIZE outside GRAIN mode says so", cur.v[V_LTARGET] == LT_SIZE && ink_rows(28, 40) > 5u);
+    shot("lfo_size");
+}
+
+static uint32_t rec_blocks;                             /* what the last one took, in blocks after the first sound */
+static void resample_one(int32_t len)                   /* through the panel: the page, LENGTH, REC, until it is there */
+{
+    uint32_t i, was = rs.count;
+    press(B_REC);
+    turn(EN_K1, -2);
+    turn(EN_K1, len);
+    press(B_REC);
+    for (i = 0; i < 4000u && rs.state != RS_DONE; i++)
+        host_render(buf, CTL);
+    rec_blocks = i;
+    host_frame();
+    failed += rs.count != was + 1u;
+}
+
+static void resample(void)
+{
+    const char *name;
+    double a, b, h0[4];
+    uint32_t i, k, hold;
+    int ok;
+    fresh();
+    snappy();
+    press(B_REC);
+    check("REC on HOME: the RESAMPLE page, nothing recorded yet",
+          ui.page == PG_RSMP && rs.state == RS_IDLE && !rec.on && host_led[panel.btn[B_REC]] && RS_LEN.def == rs.len);
+    shot("rsmp");
+    turn(EN_K1, 1);
+    check("KNOB 1: 0.5 s, no edit of the preset", rs.len == 1 && !dirty);
+    turn(EN_K1, 5);
+    check("... 1 s at most", rs.len == 2);
+    turn(EN_K1, -5);
+    press(B_REC);
+    host_render(buf, 8192);
+    host_frame();
+    check("REC again in silence: waits for a note", rs.state == RS_ARM && rs.n == 0u);
+    shot("rsmp_arm");
+    press(B_REC);
+    check("REC once more: called off", rs.state == RS_IDLE && ui.page == PG_RSMP);
+    press(B_REC);
+    press(B_HOME);
+    host_render(buf, 1024);
+    check("another page: called off", rs.state == RS_IDLE && !rs.count);
+
+    host_midi(0x90, 48, 100);                           /* HUM as recorded: 130.81 Hz */
+    host_render(buf, 8192);
+    host_render(buf, 22016);
+    for (i = 0; i < 4u; i++)
+        h0[i] = tone_at(buf, 22016, 130.81 * (i + 1)) / rms(buf, 22016);
+    resample_one(0);
+    check("0.25 s of it, chosen, on HOME", rec_blocks == (5512u * 2u + CTL - 1u) / CTL && smp(cur_smp)->len == 5512u && ui.page == PG_HOME &&
+          cur_smp >= SMP_N && cur.smp_id == smp(cur_smp)->id && dirty);
+    name = smp(cur_smp)->name;
+    check("its name: fft-1", !strcmp(name, "fft-1"));
+    resample_one(1);
+    ok = smp(cur_smp)->len == 11024u && !strcmp(smp(cur_smp)->name, "fft-2");
+    resample_one(2);
+    check("0.5 s: fft-2; 1 s: fft-3", ok && smp(cur_smp)->len == 22048u && !strcmp(smp(cur_smp)->name, "fft-3"));
+    shot("fft");
+    for (i = k = 0; i < smp(cur_smp)->len; i++)
+        k = (uint32_t)abs(smp(cur_smp)->d[i]) > k ? (uint32_t)abs(smp(cur_smp)->d[i]) : k;
+    check("... at full level", k >= 124u && k <= 127u);
+    quiet();
+    host_midi(0x90, 60, 100);                           /* C4 plays it as it was heard */
+    host_render(buf, 2048);
+    host_render(buf, 22016);
+    for (i = 0, b = 0; i < 4u; i++) {
+        a = tone_at(buf, 22016, 130.81 * (i + 1)) / rms(buf, 22016);
+        b = fabs(a - h0[i]) > b ? fabs(a - h0[i]) : b;
+    }
+    check("played at C4: the same pitch and partials", h0[0] > 0.5 && b < 0.05);
+    resample_one(0);
+    host_midi(0x80, 60, 0);
+    check("a resampled sound resampled: fft-4", !strcmp(smp(cur_smp)->name, "fft-4"));
+    quiet();
+
+    fresh();                                            /* what the recording takes */
+    snappy();
+    cur.v[V_LEVEL] = 5;
+    cur.v[V_LTARGET] = LT_LEVEL;
+    cur.v[V_LDEPTH] = 100;
+    cur.v[V_LRATE] = 56;                                /* 2.56 Hz: 2.5 periods in 1 s */
+    host_adc[FM1_ADC_MASTER] = 0;
+    for (i = 0; i < 100u; i++)
+        host_frame();
+    host_midi(0x90, 60, 100);
+    resample_one(2);
+    for (i = 0, a = 1e9, b = 0; i + 1000u < 22048u; i += 1000u) {
+        double e = 0;
+        for (k = 0; k < 1000u; k++)
+            e += pow(smp(cur_smp)->d[i + k], 2);
+        e = sqrt(e / 1000);
+        a = e < a ? e : a;
+        b = e > b ? e : b;
+    }
+    check("MASTER and LEVEL down: full level; the LFO's tremolo in it", b > 50 && a < b * 0.1);
+    host_adc[FM1_ADC_MASTER] = 1023;
+    for (i = 0; i < 100u; i++)
+        host_frame();
+    quiet();
+
+    fresh();                                            /* more than there is room for */
+    snappy();
+    snd.hold = 1;
+    host_midi(0x90, 48, 100);
+    host_render(buf, 4096);
+    resample_one(0);                                    /* fft-1, played on under all that follows */
+    k = cur_smp;
+    fm1_in.notes = 1u << 7;
+    host_render(buf, 1024);
+    fm1_in.notes = 0;
+    host_render(buf, 1024);
+    hold = snd.newest;
+    for (i = 0; i < 13u; i++)
+        resample_one(0);
+    check("fourteen: the last one chosen", !strcmp(smp(cur_smp)->name, "fft-14"));
+    check("... one that plays is never overwritten", ram[k - SMP_N].num == 1u && snd.v[hold].on && snd.v[hold].smp == k);
+    for (i = 0, ok = 1; i < RAM_N - 1u; i++) {   /* round with SELECT: HUM ... HD10, fft-1, fft-6 .. fft-14 */
+        uint32_t was = ram[cur_smp - SMP_N].num;
+        turn(EN_SELECT, -1);
+        ok &= cur_smp >= SMP_N && ram[cur_smp - SMP_N].num < was;
+    }
+    ok &= cur_smp == k;
+    turn(EN_SELECT, -1);
+    ok &= cur_smp == SMP_N - 1u;
+    turn(EN_SELECT, 1);
+    ok &= cur_smp == k;
+    turn(EN_SELECT, (int32_t)RAM_N);
+    ok &= cur_smp == 0u;
+    turn(EN_SELECT, -1);
+    check("SELECT: by number, after the built-in sounds, round and round", ok && ram[cur_smp - SMP_N].num == 14u);
+    press(B_SAVE);
+    shot("save_fft");
+    for (i = 28u * 240u, k = 0; i < 40u * 240u; i++)
+        k += host_fb[i] == T_REC;
+    check("SAVE: says that the sound will be lost", k > 10u && host_clipped == 0u);
+    press(B_SAVE);
+    power_cycle();
+    check("after power-off: NO SAMPLE, the first one plays", smp_missing && cur_smp == 0u && cur.smp_id == RAM_ID + 13u);
+    host_render(buf, 1024);
+    cur.smp_id = 0;                                     /* (what an empty place holds) */
+    preset_save(4);
+    preset_load(4);
+    check("a damaged sound number: NO SAMPLE, not an empty one", smp_missing && cur_smp == 0u);
+
+    fresh();
+    cur.v[V_SUS] = 0;                                   /* a voice that makes no sound */
+    cur.v[V_ATT] = 98;
+    host_render(buf, 4096);
+    host_midi(0x90, 60, 1);
+    press(B_REC);
+    press(B_REC);
+    host_render(buf, 11264);
+    host_frame();
+    check("silence: not kept, said so", rs.silent && !rs.count && rs.state == RS_IDLE && ui.page == PG_RSMP);
+    shot("rsmp_silent");
+    press(B_REC);
+    host_render(buf, 1024);
+    app_audio_stop();
+    host_render(buf, 1024);
+    host_frame();
+    check("app_audio_stop: the recording too", rs.state == RS_IDLE && !rs.count);
+    for (i = 0; i < 4u; i++)                            /* the layout lint, every state */
+        for (k = 0; k < 3u; k++) {
+            rs.len = (int16_t)k;
+            rs.state = i < 3u ? (uint8_t)i : RS_IDLE;
+            rs.silent = i == 3u;
+            app_redraw = 1;
+            host_frame();
+        }
+    check("the page: nothing cut", host_clipped == 0u);
+    rs.state = RS_IDLE;
+    press(B_SEQ);
+    press(B_REC);
+    check("REC on SEQ: still the steps", ui.page == PG_SEQ && rec.on);
+}
+
 static void sound(void)
 {
     int32_t m1;
@@ -1535,6 +1758,8 @@ int main(void)
     load();
     grains();
     lfo_curve();
+    grain_lfo();
+    resample();
     puts(failed ? "APP TEST FAILED" : "app test passed");
     return failed ? 1 : 0;
 }
