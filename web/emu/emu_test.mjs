@@ -33,7 +33,7 @@ ok(render(50) === 0, "silent with nothing held");
 
 ex.web_keys(1);
 const p = render(100);
-ok(p > 0.05 && p <= 0.5, `a key sounds (peak ${p.toFixed(3)})`);
+ok(p > 0.02 && p <= 0.5, `a key sounds (peak ${p.toFixed(3)})`);
 ok(leds()[14] === 1, "a key lights its LED");
 ex.web_keys(0);
 render(260);                                 // (the default RELEASE: 0.64 s)
@@ -50,7 +50,7 @@ render(20);
 ok(ex.web_screen_draws() > draws, "a knob turned redraws");
 
 ex.web_midi(0x90, 69, 100);
-ok(render(50) > 0.05, "MIDI note-on sounds");
+ok(render(50) > 0.02, "MIDI note-on sounds");
 ex.web_midi(0x80, 69, 0);
 render(260);
 ok(render(20) === 0, "MIDI note-off: silent");

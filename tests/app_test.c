@@ -8,6 +8,7 @@
  * build/shots/. Prove each new check can fail (break the code once, watch it go red).
  *   cc -O1 -Ibuild/gen -Ifirmware/src -Ifirmware/app -Itests -o build/host/app_test tests/app_test.c -lm
  *   build/host/app_test */
+#define TEST_BARE                                       /* the made test sounds first, no factory presets (tests/factory_test.c) */
 #include "host_platform.h"
 #include <math.h>
 
@@ -292,7 +293,7 @@ static void persistence(void)
     turn(EN_PRESET, -9);
     check("the other slots stay empty", cur.v[V_START] == 0 && set.preset == 0u);
 
-    preset_default(&p);                                 /* damaged values, from a bug or another version */
+    preset_default(&p, 0);                                 /* damaged values, from a bug or another version */
     for (uint32_t i = 0; i < V_MAX; i++)
         p.v[i] = i & 1u ? 32767 : -32768;
     memset(p.step, 255, sizeof p.step);
@@ -306,7 +307,7 @@ static void persistence(void)
             ok &= cur.step[i].type < NSTEP && cur.step[i].n <= CHORD && cur.step[i].note[3] < 128u;
         check("damaged values: every one back in its range", ok);
     }
-    preset_default(&p);
+    preset_default(&p, 0);
     p.smp_id = 250;
     store_save(1, APP_ID, &p, sizeof p);
     turn(EN_PRESET, 1);
@@ -1491,7 +1492,7 @@ static void resample(void)
         resample_one(0);
     check("fourteen: the last one chosen", !strcmp(smp(cur_smp)->name, "fft-14"));
     check("... one that plays is never overwritten", ram[k - SMP_N].num == 1u && snd.v[hold].on && snd.v[hold].smp == k);
-    for (i = 0, ok = 1; i < RAM_N - 1u; i++) {   /* round with SELECT: HUM ... HD10, fft-1, fft-6 .. fft-14 */
+    for (i = 0, ok = 1; i < RAM_N - 1u; i++) {   /* round with SELECT: HUM ... MG10, fft-1, fft-6 .. fft-14 */
         uint32_t was = ram[cur_smp - SMP_N].num;
         turn(EN_SELECT, -1);
         ok &= cur_smp >= SMP_N && ram[cur_smp - SMP_N].num < was;
@@ -1698,7 +1699,7 @@ static void sound(void)
     }
     fresh();
     snappy();
-    cur_smp = SMP_N - 1u;                               /* HD10, 0.59 s, once at its own pitch */
+    cur_smp = 13;                                       /* HD10, 0.59 s, once at its own pitch */
     cur.v[V_MODE] = MODE_ONESHOT;
     host_midi(0x90, 60, 100);
     host_render(buf, FS / 2u / CTL * CTL);

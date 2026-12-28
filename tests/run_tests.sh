@@ -17,7 +17,7 @@
 #   ISR budget   the audio and scan ISRs' loop cost in the pi32v2 disassembly, +10 % (target_budget.py)
 # APP (firmware/app/; change these with the app):
 #   app          the app on the host platform: screens, layout lint, LEDs, its record in flash, sound, MIDI
-#                (app_test.c; build/shots/)
+#                (app_test.c; build/shots/), on made test sounds; the shipped sounds and presets (factory_test.c)
 # WEB:
 #   installer    fm1pkg.js / fm1ota.js against Python and a simulated FM-1, the page assembled (web/test_web.mjs)
 #   emulator     the app to WebAssembly (web/emu/build.sh) and driven without a browser (web/emu/emu_test.mjs)
@@ -63,6 +63,9 @@ run "ISR budget: target cost of the audio and scan ISRs (pi32v2 disassembly)" py
 # shellcheck disable=SC2086
 $CC $APP_FLAGS -o "$OUT/app_test" tests/app_test.c -lm
 run "app: screens, layout, LEDs, its record in flash, sound, MIDI (build/shots/)" "$OUT/app_test"
+# shellcheck disable=SC2086
+$CC $APP_FLAGS -o "$OUT/factory_test" tests/factory_test.c -lm
+run "app: the shipped sounds and factory presets" "$OUT/factory_test"
 
 # ---------------------------------------------------------------- sanitizers
 SAN="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g"
@@ -80,6 +83,9 @@ if echo 'int main(void){return 0;}' | ${CC%% *} $SAN -x c -o "$OUT/san_probe" - 
     # shellcheck disable=SC2086
     $SCC $APP_FLAGS -o "$A/app_test" tests/app_test.c -lm
     run "ASan/UBSan: app" "$A/app_test"
+    # shellcheck disable=SC2086
+    $SCC $APP_FLAGS -o "$A/factory_test" tests/factory_test.c -lm
+    run "ASan/UBSan: sounds and factory presets" "$A/factory_test"
 else
     echo "== skip the sanitizer runs (the compiler has no ASan / UBSan)"
 fi

@@ -8,5 +8,15 @@
   {"id": 17, "file": "hd07.wav", "name": "HD07", "root": 60},
   {"id": 18, "file": "hd08.wav", "name": "HD08", "root": 60},
   {"id": 19, "file": "hd09.wav", "name": "HD09", "root": 60},
-  {"id": 20, "file": "hd10.wav", "name": "HD10", "root": 60}
+  {"id": 20, "file": "hd10.wav", "name": "HD10", "root": 60},
+  {"id": 21, "file": "mg01.wav", "name": "MG01", "root": 60},
+  {"id": 22, "file": "mg02.wav", "name": "MG02", "root": 60},
+  {"id": 23, "file": "mg03.wav", "name": "MG03", "root": 60},
+  {"id": 24, "file": "mg04.wav", "name": "MG04", "root": 60},
+  {"id": 25, "file": "mg05.wav", "name": "MG05", "root": 60},
+  {"id": 26, "file": "mg06.wav", "name": "MG06", "root": 60},
+  {"id": 27, "file": "mg07.wav", "name": "MG07", "root": 60},
+  {"id": 28, "file": "mg08.wav", "name": "MG08", "root": 60},
+  {"id": 29, "file": "mg09.wav", "name": "MG09", "root": 60},
+  {"id": 30, "file": "mg10.wav", "name": "MG10", "root": 60}
 ]
