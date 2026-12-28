@@ -61,6 +61,16 @@ static const factory_t FACTORY[] = {
     {30, {{V_LEVEL, 100}, {V_CUTOFF, 70}, {V_RESO, 45}, {V_CHORUS, 30}, {V_ATT, 0}, {V_DEC, 56}, {V_SUS, 0}, {V_REL, 48}, {V_SCALE, 4},
           {V_LRATE, 28}, {V_LDEPTH, 50}, {V_TEMPO, 126}, {V_LENGTH, 12}},
      {{48}, {60}, {0}, {54}, {0}, {64}, {48}, {0}, {58}, {66}, {0}, {52}}},
+    /* 17: SINOS1, the church */
+    {31, {{V_MODE, MODE_ONESHOT}, {V_CHORUS, 20}, {V_ATT, 0}, {V_REL, 88}}, {{0}}},
+    /* 18: SINOS2, the bell held in the air */
+    {32, {{V_MODE, MODE_GRAIN}, {V_START, 22}, {V_GSIZE, 48}, {V_GSPREAD, 12}, {V_GDENS, 32}, {V_GSCAN, 0}, {V_CUTOFF, 75},
+          {V_CHORUS, 50}, {V_ATT, 72}, {V_REL, 84}, {V_LRATE, 12}, {V_LDEPTH, 20}}, {{0}}},
+    /* 19: SINOS3 an octave down, rising out of nothing */
+    {33, {{V_TUNE, -12}, {V_CUTOFF, 65}, {V_CHORUS, 60}, {V_ATT, 32}, {V_REL, 84}}, {{0}}},
+    /* 20: SINOS4, one swell after the other: PLAY */
+    {34, {{V_MODE, MODE_ONESHOT}, {V_CHORUS, 45}, {V_ATT, 0}, {V_REL, 72}, {V_TEMPO, 50}, {V_GATE, 100}},
+     {{60}, {TIE}, {TIE}, {TIE}, {TIE}, {TIE}, {TIE}, {TIE}, {53, 65}, {TIE}, {TIE}, {TIE}, {TIE}, {55, 67}, {TIE}, {TIE}}},
 };
 #ifndef FACTORY_N
 #define FACTORY_N ((uint32_t)(sizeof FACTORY / sizeof FACTORY[0]))

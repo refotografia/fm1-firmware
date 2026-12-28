@@ -48,7 +48,7 @@ int main(void)
     preset_load(1);
     check("P02 is HD03, ping-pong, FILTER 33, CHORUS 100", 0, !strcmp(SMP[cur_smp].name, "HD03") && cur.v[V_MODE] == MODE_PINGPONG &&
           cur.v[V_CUTOFF] == 33 && cur.v[V_CHORUS] == 100);
-    check("sixteen of them", 0, FACTORY_N == 16u && sizeof FACTORY / sizeof FACTORY[0] == 16u);
+    check("twenty of them", 0, FACTORY_N == 20u && sizeof FACTORY / sizeof FACTORY[0] == 20u);
     for (i = 0; i < FACTORY_N; i++) {
         const factory_t *f = &FACTORY[i];
         double note, loud = 1e9;
@@ -72,7 +72,10 @@ int main(void)
         }
         check("its sound exists; no step beyond LENGTH", i + 1u, !smp_missing && !n && notes == want);
         fm1_in.notes = 1u << 7;                         /* C4 */
-        note = level(44032, &pk);
+        for (note = 0, k = 0; k < 4u; k++) {            /* (the backwards bells take seconds to rise) */
+            double l = level(44032, &pk);
+            note = l > note ? l : note;
+        }
         fm1_in.notes = 0;
         host_render(buf, 44032);
         fm1_in.notes = 1u << 7 | 1u << 11 | 1u << 14 | 1u << 19;
@@ -100,6 +103,38 @@ int main(void)
         level(44032, &pk);
         check("let go: it ends in silence", i + 1u, pk == 0);
     }
+    /* a sound longer than 65 536 samples: SINOS1 once, at its own pitch and speed, to its last sample */
+    preset_load(16);
+    memset(&snd, 0, sizeof snd);
+    snd.master = 1024;
+    cur.v[V_CHORUS] = 0;
+    cur.v[V_SUS] = 100;
+    fm1_in.notes = 1u << 7;
+    for (ok = SMP[cur_smp].len > 65536u, k = 0; k < 40u; k++) {         /* 0.1 s each: 4.04 s of it */
+        int32_t p = 0;
+        level(4416, &p);
+        ok &= p > 0;
+    }
+    {
+        int32_t p = 0;
+        level(4416, &p);
+        p = 0;
+        level(4416, &p);
+        check("the longest sound plays to its end, then stops", 0, ok && !p);
+    }
+    fm1_in.notes = 0;
+    cur.v[V_MODE] = MODE_GRAIN;
+    cur.v[V_START] = 95;
+    cur.v[V_GSCAN] = 0;
+    cur.v[V_GSPREAD] = 0;
+    host_render(buf, 4416);
+    fm1_in.notes = 1u << 7;
+    host_render(buf, 4416);
+    for (ok = 0, k = 0; k < NVOICE; k++)
+        ok |= snd.v[k].on && snd.v[k].pos > 80000 && snd.v[k].end <= SMP[cur_smp].len;
+    check("... and START reaches its last part", 0, ok);
+    fm1_in.notes = 0;
+    host_render(buf, 44032);
     preset_load(FACTORY_N);
     for (ok = cur.smp_id == SMP[0].id, k = 0; k < NV; k++)
         ok &= cur.v[k] == PARAM[k].def;
