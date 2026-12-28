@@ -1,0 +1,213 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 Guilherme Maranhão */
+/* fm1-firmware-thing: a texture and drone sampler (docs/SPEC.md). This file holds the app contract's main-loop side (app.h): boot,
+ * the controls, the LEDs; the parts are data.c (presets), seq.c (the pattern), sound.c (the audio ISR), ui.c (the
+ * screens), included below in dependency order. */
+#ifndef APP_NAME
+#define APP_NAME "fm1-firmware-thing"
+#endif
+#define APP_SHORT "fft"          /* where the whole name does not fit */
+#ifndef APP_VERSION
+#define APP_VERSION "v0.1"       /* build.py --release X.Y */
+#endif
+#define APP_ID 0x3876C6BFu       /* this app's records in the store (store.c): every app its own */
+
+#include "samples.h"
+#include "tables.h"
+#include "data.c"
+#include "seq.c"
+#include "sound.c"
+#include "ui.c"
+
+static const uint8_t WHITE_KEY[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};   /* from F3 */
+
+static void page_go(uint32_t page)
+{
+    if (page == PG_SAVE) {
+        ui.back = ui.page;
+        ui.slot = set.preset;
+        ui.slot_used = (uint8_t)preset_used(ui.slot);
+    }
+    ui.result = 0;
+    ui.page = (uint8_t)page;
+    if (page != PG_RSMP && rs.state == RS_ARM)   /* armed, and nothing came */
+        rs.state = RS_IDLE;
+    if (page != PG_SEQ && rec.on) {              /* step entry lives on the SEQ page */
+        rec.on = 0;
+        rec_reset();
+    }
+}
+
+static void preset_go(uint32_t i)                /* another preset: the notes of the one before fade */
+{
+    preset_load(i);
+    snd.off_req = 1;
+    rec_reset();
+    if (rec.cursor >= cur.v[V_LENGTH])
+        rec.cursor = 0;
+}
+
+static void app_buttons(uint32_t pressed)
+{
+    uint32_t p;
+    if (pressed & panel_mask(B_SAVE)) {
+        if (ui.page != PG_SAVE)
+            page_go(PG_SAVE);
+        else if (!ui.result) {
+            ui.result = preset_save(ui.slot) ? -1 : 1;
+            ui.slot_used = (uint8_t)preset_used(ui.slot);
+        }
+    }
+    for (p = 0; p < PG_SAVE; p++)                /* a page button: its page, again: HOME; from SAVE: the page it covered */
+        if (pressed & panel_mask(PAGE[p].btn))
+            page_go(ui.page == PG_SAVE && p == PG_HOME ? ui.back
+                    : p == PG_HOME && ui.page == p && cur.v[V_MODE] == MODE_GRAIN ? PG_GRAIN     /* HOME again: the grains */
+                    : ui.page == p ? PG_HOME : p);
+    if (pressed & panel_mask(B_ARP))
+        snd.hold ^= 1u;
+    if (pressed & panel_mask(B_PLAY))
+        seq.run ^= 1u;
+    if (pressed & panel_mask(B_REC)) {
+        if (ui.page == PG_SEQ) {                 /* REC: steps there, sound anywhere else */
+            rec.on ^= 1u;
+            rec_reset();
+        } else if (ui.page != PG_RSMP) {
+            page_go(PG_RSMP);
+            rs.silent = 0;
+        } else
+            rs_button();
+    }
+    if (!panel_held(B_OCTDN) || !panel_held(B_OCTUP)) {   /* (both: the platform's recovery hold) */
+        if (pressed & panel_mask(B_OCTDN))
+            snd.oct = (int8_t)clampi(snd.oct - 1, -3, 3);
+        if (pressed & panel_mask(B_OCTUP))
+            snd.oct = (int8_t)clampi(snd.oct + 1, -3, 3);
+    }
+}
+
+static int32_t wrap(int32_t v, int32_t n) { return ((v % n) + n) % n; }
+
+static void app_knobs(void)
+{
+    int32_t s, k;
+    if ((s = panel_enc(EN_PRESET)) != 0) {
+        if (ui.page == PG_SAVE) {
+            ui.slot = (uint8_t)wrap(ui.slot + s, PRESETS);
+            ui.slot_used = (uint8_t)preset_used(ui.slot);
+            ui.result = 0;
+        } else
+            preset_go((uint32_t)wrap(set.preset + s, PRESETS));
+    }
+    s = panel_enc(EN_SELECT);
+    if (s && ui.page == PG_SEQ) {
+        rec.cursor = (uint8_t)wrap(rec.cursor + s, cur.v[V_LENGTH]);
+        rec_reset();
+    } else if (s && ui.page != PG_SAVE) {
+        uint32_t to = cur_smp;
+        for (k = s < 0 ? -s : s; k; k--)
+            to = smp_next(to, s > 0);
+        smp_choose(to);
+    }
+    s = panel_enc(EN_ALGO);
+    if (s && ui.page == PG_SEQ)
+        step_type(rec.cursor, (uint32_t)wrap(cur.step[rec.cursor].type + s, NSTEP));
+    else if (s && ui.page != PG_SAVE) {
+        cur.v[V_MODE] = (int16_t)wrap(cur.v[V_MODE] + s, NMODE);
+        dirty = 1;
+    }
+    for (k = 0; k < 4; k++) {
+        int16_t *v, was;
+        const param_t *p = knob_param((uint32_t)k, &v);
+        s = panel_enc((uint32_t)(EN_K1 + k));
+        if (!s || !p)
+            continue;
+        was = *v;
+        *v = (int16_t)clampi(was + s, p->lo, p->hi);
+        if (*v == was)
+            continue;
+        if (ui.page != PG_GLO && ui.page != PG_RSMP)
+            dirty = 1;
+        else if (v == &set.g[G_PALETTE]) {
+            palette_set((uint32_t)*v);
+            app_redraw = 1;
+        }
+        if (rec.cursor >= cur.v[V_LENGTH])
+            rec.cursor = (uint8_t)(cur.v[V_LENGTH] - 1);
+    }
+    if (ui.page == PG_GRAIN && cur.v[V_MODE] != MODE_GRAIN)      /* another mode, another preset */
+        page_go(PG_HOME);
+}
+
+static void app_leds(void)
+{
+    uint32_t i, on = fm1_in.buttons, keys = 0, blink = (fm1_ms >> 8) & 1u;
+    on |= panel_mask(PAGE[ui.page].btn);
+    if (snd.hold)
+        on |= panel_mask(B_ARP);
+    if (seq.run)
+        on |= panel_mask(B_PLAY);
+    if (rec.on)
+        on |= panel_mask(B_REC);
+    if (snd.keys_off) {                          /* the steps on the white keys: filled ones lit, the cursor blinks */
+        for (i = 0; i < STEPS; i++)
+            if (seq.run && seq.step == i ? cur.step[i].type == ST_REST
+                                         : i == rec.cursor ? blink : cur.step[i].type != ST_REST)
+                keys |= 1u << WHITE_KEY[i];
+    } else
+        keys = fm1_in.notes | snd.lit;
+    if (!set.g[G_LEDS])
+        on = keys = 0;
+    for (i = 0; i < 14u; i++)
+        fm1_led_key(i, (int)((on >> i) & 1u));
+    for (i = 0; i < 27u; i++)
+        fm1_led_key(14u + i, (int)((keys >> i) & 1u));
+}
+
+static void app_master(void)                     /* the MASTER pot (10 bits), smoothed, squared for the ear */
+{
+    static int32_t f = -1;
+    int32_t v = fm1_adc_read(FM1_ADC_MASTER);
+    if (v < 0)
+        return;                                  /* (no reading this time) */
+    f = f < 0 ? v << 4 : f + ((v << 4) - f) / 8;
+    v = f >> 4;
+    v = v < 8 ? 0 : v > 1010 ? 1024 : v;
+    snd.master = (uint16_t)(v * v >> 10);
+}
+
+static void app_init(void)
+{
+    data_init();
+    palette_set((uint32_t)set.g[G_PALETTE]);
+    app_master();
+    fm1_input_note_edges();
+    ui.splash = 1;
+    ui.t0 = fm1_ms;
+    app_redraw = 1;
+    ui_draw();
+}
+
+static void app_frame(void)
+{
+    uint32_t i, pressed = fm1_input_edges(0), notes = fm1_input_note_edges();
+    if (ui.splash && (pressed || notes || fm1_ms - ui.t0 >= SPLASH_MS)) {
+        ui.splash = 0;
+        app_redraw = 1;
+    }
+    app_buttons(pressed);
+    app_knobs();
+    if (rs_finish() && ui.page == PG_RSMP)       /* the new sound: there it is */
+        page_go(PG_HOME);
+    snd.keys_off = ui.page == PG_SEQ && !rec.on;
+    if (snd.keys_off)
+        for (i = 0; i < STEPS; i++)
+            if (((notes >> WHITE_KEY[i]) & 1u) && i < (uint32_t)cur.v[V_LENGTH])
+                rec.cursor = (uint8_t)i;
+    if (rec.on)
+        rec_keys(notes, fm1_in.notes, KEY0 + 12 * snd.oct);
+    app_master();
+    app_leds();
+    ui_draw();
+}
+
+static const char *app_fault_name(void) { return APP_SHORT " CRASH"; }
