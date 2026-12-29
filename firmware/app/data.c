@@ -16,6 +16,7 @@ enum { V_START, V_LOOP, V_CUTOFF, V_CHORUS, V_CRATE, V_CDEPTH, V_WIDTH, V_ATT, V
 enum { G_CHANNEL, G_PALETTE, G_LEDS, NG };
 enum { MODE_FORWARD, MODE_PINGPONG, MODE_ONESHOT, MODE_GRAIN, NMODE };
 enum { ST_REST, ST_NOTE, ST_TIE, NSTEP };
+enum { LT_START, LT_FILTER, LT_PITCH, LT_LEVEL, LT_SIZE, LT_DENS, LT_SPREAD, LT_SCAN };      /* L_TARGET */
 enum { F_INT, F_PCT, F_SIGN, F_CENT, F_ATT, F_REL, F_HZ, F_BPM, F_LIST, F_CHAN, F_DENS, F_SPCT };
 _Static_assert(NV <= V_MAX, "the parameters fit the stored array");
 
@@ -116,7 +117,9 @@ static int32_t scale_note(int32_t note)
 }
 
 #define PRESET_VERSION 2u                        /* 2: the GRAIN parameters */
-static void preset_default(preset_t *p)
+#include "factory.c"
+
+static void preset_default(preset_t *p, uint32_t slot)
 {
     uint32_t i;
     memset(p, 0, sizeof *p);
@@ -124,6 +127,8 @@ static void preset_default(preset_t *p)
     p->smp_id = smp(0)->id;
     for (i = 0; i < NV; i++)
         p->v[i] = PARAM[i].def;
+    if (slot < FACTORY_N)
+        factory_load(p, slot);
 }
 
 static void preset_check(preset_t *p)            /* never trust what was stored */
@@ -145,11 +150,11 @@ static void preset_check(preset_t *p)            /* never trust what was stored 
     }
 }
 
-static void preset_load(uint32_t i)              /* an empty slot gives the default preset */
+static void preset_load(uint32_t i)              /* an empty slot gives its factory preset, or the defaults */
 {
     static preset_t p;                           /* (whole before the ISR sees it; off the stack) */
     uint32_t k;
-    preset_default(&p);
+    preset_default(&p, i);
     store_load(i, APP_ID, &p, sizeof p);
     preset_check(&p);
     smp_missing = 1;

@@ -210,7 +210,7 @@ static void draw_save(void)
         cv_text_r(234, 0, &AF_S, "SOUND LOST AT POWER-OFF", T_REC, T_BG);
     cv_text_in(0, 30, 240, &AF_S, "STORE IN PRESET", T_MID, T_BG);
     cv_text_in(0, 50, 240, &AF_L, b, T_ACCENT, T_BG);
-    cv_text_in(0, 94, 240, &AF_M, ui.result > 0 ? "SAVED" : ui.result < 0 ? "SAVE FAILED" : ui.slot_used ? "REPLACES A PRESET" : "EMPTY",
+    cv_text_in(0, 94, 240, &AF_M, ui.result > 0 ? "SAVED" : ui.result < 0 ? "SAVE FAILED" : ui.slot_used ? "REPLACES A PRESET" : ui.slot < FACTORY_N ? "FACTORY PRESET" : "EMPTY",
                ui.result < 0 ? T_REC : T_TEXT, T_BG);
 }
 

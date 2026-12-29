@@ -92,8 +92,9 @@ The name fm1-firmware-thing and the version for about a second.
 - `assets/samples/*.wav` are converted at build time (`tools/gen_samples.py`): mixed to mono, resampled, normalised,
   dithered; ids, names and root notes from `samples.json` beside them. A file already in that format goes in untouched. The
   build fails when the limit is exceeded.
-- In so far: the author's first ten recordings, HD01..HD10 (0.04..0.59 s, 2.7 s together, all at root C4, CC BY-SA 4.0),
-  after four generated placeholder textures (HUM, NOISE, WIND, BELLS: 5 s), which go when enough recordings are there.
+- In so far: the author's 24 recordings, all the places taken: HD01..HD10 (short, percussive), MG01..MG10 (steady, bright),
+  0.04..0.59 s each, and SINOS1..SINOS4 (church bells, 4.0 and 1.9 s; 3 and 4 are 1 and 2 backwards). Hard disks, a coffee
+  maker, a projector, a heater and the bells: 18.0 s together, all at root C4, CC BY-SA 4.0.
 - Ranges: attack and decay 2 ms..10 s, release 5 ms..20 s, LFO 0.02..10 Hz, tune +-24 semitones, fine +-50 cents.
 - LFO: one per preset, always running. Sine, triangle or random (drifts to a new value every period). DEPTH 100 % is half
   the sample each way for the start, half the filter's dial (~4 octaves), an octave each way for the pitch (depth squared:
@@ -123,7 +124,8 @@ The name fm1-firmware-thing and the version for about a second.
 - Written only on SAVE, with the sound faded out for about 50 ms. Unsaved edits are lost at power-off and when another
   preset is loaded; a mark beside the preset number shows unsaved edits.
 - Sample identities are stable ids, never reused. A preset whose sample is missing loads the first one and says so.
-- Empty slots load a default preset.
+- Empty slots 1..20 load a factory preset (firmware/app/factory.c), the others the plain defaults. A stored preset takes
+  its slot over for good: the factory one cannot be brought back on the unit.
 
 ## MIDI
 
@@ -132,7 +134,6 @@ The name fm1-firmware-thing and the version for about a second.
 
 ## Open questions
 
-- The remaining recordings. HD01..HD10 are short and percussive: ONE SHOT suits them, looped they pulse. Good material: steady enough to loop; with all 24 in use about 0.8 s each on average, fewer samples can be longer.
 - The real audio load of 8 filtered voices: only a unit can show it.
 
 ## Out of scope for v1
@@ -145,7 +146,7 @@ samples in one preset.
 1. Done: the skeleton. All pages and controls, presets and settings stored, tests and emulator; ahead of plan, 8 voices
    with start, loop, three loop modes, tuning and HOLD, step entry, WAV conversion and the first ten recordings.
 2. Done: envelope and filter; the crossfade at the loop.
-3. The remaining recordings; the placeholders out.
+3. Done: 24 recordings, the placeholders out (they live on in tests/app_test.c); factory presets.
 4. Done: chorus and LFO; scales.
 5. Done: the sequencer.
 6. Done: the GRAIN mode; resampling.

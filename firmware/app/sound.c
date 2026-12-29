@@ -12,7 +12,6 @@
 _Static_assert(CTL == 32, "voice_render's gain steps assume 32 frames");
 #define LOOP_MIN 256u                            /* samples: longer than one step at INC_MAX */
 #define INC_MAX (16u << 16)
-enum { LT_START, LT_FILTER, LT_PITCH, LT_LEVEL, LT_SIZE, LT_DENS, LT_SPREAD, LT_SCAN };    /* L_TARGET */
 #define CHO_N 2048u                              /* the chorus's delay line, frames (a power of two) */
 #define CHO_MID (530 << 8)                       /* its middle delay, 12 ms, Q8 */
 #define CHO_SWEEP (220 << 8)                     /* the widest sweep each way, 5 ms */

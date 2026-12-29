@@ -5,13 +5,13 @@ An eight-voice texture and drone sampler for the **M-VAVE FM-1** pocket synthesi
 > **Version 0.1 has never run on a real FM-1.** It passes its host tests and plays in the browser emulator, nothing
 > more. The FM-1 has no recovery button: read [Safety](#safety) before you install anything.
 
-![The grains, LFO, sequencer and resampling pages](docs/screens.png)
+![The texture, grains, LFO and sequencer pages](docs/screens.png)
 
-- Short recordings (a hard disk, a coffee maker) as pitched, looping sounds; HOLD keeps notes for layers of drone
+- Short recordings (hard disks, a coffee maker, a projector, a heater, church bells) as pitched, looping sounds; HOLD keeps notes for layers of drone
 - GRAIN mode: each voice a cloud of short pieces, frozen or moving through the sound at its own speed
 - Resampling: records what it plays as a new sound (in RAM, lost at power-off)
 - Filter, envelope, an LFO that also reaches the grains, stereo chorus, scales
-- A 16-step sequencer with chords and ties, 32 presets, MIDI in over USB and TRS
+- A 16-step sequencer with chords and ties, 32 presets (20 to start from), MIDI in over USB and TRS
 
 How it plays, control by control: [docs/SPEC.md](docs/SPEC.md).
 
