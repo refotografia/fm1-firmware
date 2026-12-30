@@ -48,11 +48,11 @@ static const factory_t FACTORY[] = {
     {19, {{V_LEVEL, 45}, {V_CUTOFF, 55}, {V_RESO, 20}, {V_CHORUS, 60}, {V_ATT, 76}, {V_REL, 80}, {V_LRATE, 20}, {V_LDEPTH, 25}, {V_TEMPO, 50},
           {V_GATE, 100}},
      {{36, 48, 55}, {TIE}, {TIE}, {TIE}, {TIE}, {TIE}, {TIE}, {TIE}, {34, 46, 53, 62}, {TIE}, {TIE}, {TIE}, {TIE}, {TIE}, {TIE}, {TIE}}},
-    /* 13: MG07, its grains from dust to clouds and back */
-    {27, {{V_MODE, MODE_GRAIN}, {V_GSIZE, 26}, {V_GSPREAD, 40}, {V_GDENS, 26}, {V_GSCAN, 5}, {V_CHORUS, 50}, {V_ATT, 56},
+    /* 13: MG07 once (the grain values and the LFO wait for GRAIN mode) */
+    {27, {{V_MODE, MODE_ONESHOT}, {V_GSIZE, 26}, {V_GSPREAD, 40}, {V_GDENS, 26}, {V_GSCAN, 5}, {V_CHORUS, 50}, {V_ATT, 56},
           {V_REL, 72}, {V_LSHAPE, 1}, {V_LRATE, 12}, {V_LDEPTH, 90}, {V_LTARGET, LT_SIZE}}, {{0}}},
-    /* 14: HD10, a small piece of it back and forth, minor */
-    {20, {{V_MODE, MODE_PINGPONG}, {V_START, 30}, {V_LOOP, 12}, {V_CUTOFF, 65}, {V_CHORUS, 70}, {V_ATT, 48}, {V_REL, 68},
+    /* 14: HD10, its second half going round, minor */
+    {20, {{V_MODE, MODE_FORWARD}, {V_START, 44}, {V_LOOP, 48}, {V_CUTOFF, 65}, {V_CHORUS, 70}, {V_ATT, 48}, {V_REL, 68},
           {V_SCALE, 2}, {V_ROOT, 9}}, {{0}}},
     /* 15: MG06 as rain */
     {26, {{V_LEVEL, 100}, {V_MODE, MODE_GRAIN}, {V_GSIZE, 14}, {V_GSPREAD, 100}, {V_GDENS, 10}, {V_CHORUS, 80}, {V_ATT, 64}, {V_REL, 80},
