@@ -6,7 +6,7 @@ The build makes three files in `build/`:
 | --- | --- |
 | `firmware.bin` | the firmware app (platform + app) |
 | `loader/ota.bin` | the update loader |
-| `firmware.fwsc` | the installable package (app + loader + three JieLi SDK files), identity `FM-1_900` |
+| `firmware.fwsc` | the installable package (app + loader + three JieLi SDK files), identity `FM-1_43383` + the version in four digits (0.3: `FM-1_433830300`) |
 
 ## Prerequisites
 
@@ -51,7 +51,7 @@ only in `firmware/hal/`.
 
 `./build.sh --release 1.0` makes a release build: the app's version string becomes `v1.0` (`APP_VERSION`), the
 package `build/firmware-1.0.fwsc`, and `build/release-1.0/` holds what a release ships (the package, the app,
-`SHA256SUMS`, `LICENSE`, `LICENSING.md`, `LICENSES/`). The package identity stays `FM-1_900`.
+`SHA256SUMS`, `LICENSE`, `LICENSING.md`, `LICENSES/`). The package identity follows the version (1.0: `FM-1_433831000`).
 
 Build options (environment, `0` or `1`; defaults in `firmware/src/firmware.c`):
 

@@ -148,7 +148,7 @@ ISR's worst time, late halves, boots, the main loop's last stage across resets. 
 
 - OCT− + OCT+ held 5 s: UBOOT. SysEx `F0 22 24 35 7D F7` (UBOOT) and `F0 22 24 35 7F F7` (upgrade), the
   M-UPGRADE frames.
-- The update entry and loader, the boot guard, the package identity `FM-1_900`, the USB product name: see SKILL.md.
+- The update entry and loader, the boot guard, the package identity `FM-1_43383…`, the USB product name: see SKILL.md.
 - Interrupts: ALNK0 (audio, priority 3) and TIMER5 (scan + USB, priority 4). An app needing another timer adds it
   in the HAL (`hal/fm1_timer.h`) at a lower priority.
 - `.noinit`: `bootguard`, `fm1_crash`, `panel`, `felucca_dbg`. An app's own `.noinit` data must check a magic.

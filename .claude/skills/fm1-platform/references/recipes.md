@@ -8,7 +8,7 @@ of them; Felucca and M-Vave-OP1 have big ones (platform.md, "What Felucca and M-
 `firmware/app/app.c`: `APP_NAME` (drawn in `AF_L`: capitals, digits, `#+-./` and space only, or add the glyphs to
 `tools/gen_aa_font.py L_CHARS`), `APP_VERSION` (`./build.sh --release X.Y` sets it), `APP_ID` (a new random 32-bit
 value per app: its records in the store). Then `web/emu/build.sh` and `web/make_site.py` pick the name up. Never change
-`FELUCCA_ID` / `PRODUCT` (`FM-1_900`) or the USB product name.
+`ID_PREFIX` in build.py (the package identity: it and the version) or the USB product name.
 
 ## Split the app into files
 

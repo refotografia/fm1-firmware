@@ -10,6 +10,7 @@ Also checks logical_image/product_of against web/fm1pkg.js (needs node and
 build/firmware.fwsc, skipped otherwise)."""
 import io
 import queue
+import re
 import hashlib
 import shutil
 import subprocess
@@ -68,7 +69,7 @@ class FakeLink:
 class FakeFM1:
     """a MIDI backend with one FM-1 on it"""
 
-    def __init__(self, image, identity="FM-1_015", name="FM-1", unplug_after=None, after_write="FM-1_900",
+    def __init__(self, image, identity="FM-1_015", name="FM-1", unplug_after=None, after_write="FM-1_433830300",
                  stall_after=None, bad_addr=None):
         self.image, self.unplug_after, self.after_write = image, unplug_after, after_write
         self.stall_after, self.bad_addr = stall_after, bad_addr
@@ -142,7 +143,7 @@ class FakeFM1:
 
 # ----------------------------------------------------------------- helpers ---
 
-def package(product="FM-1_900", marker=True, size=0x2000):
+def package(product="FM-1_433830300", marker=True, size=0x2000):
     raw = bytearray((i * 7) & 0xFF for i in range(size + I.BLOCKS))
     for i in range(I.BLOCKS):
         raw[i * I.BLK + I.KEEP] = (ord(product[i]) + i + 1) & 0xFF if i < len(product) else 0x7D
@@ -189,7 +190,7 @@ def installs():
 
     dev = FakeFM1(image)
     rc, out, err = cli([p, "--yes"], dev)
-    ok(rc == 0 and dev.bad == 0 and dev.upgrades == 2 and dev.served == 11 and "done: the FM-1 runs FM-1_900" in out
+    ok(rc == 0 and dev.bad == 0 and dev.upgrades == 2 and dev.served == 11 and "done: the FM-1 runs FM-1_433830300" in out
        and "100%" in out, f"install: running -> loader -> Felucca ({dev.served} reads)")
 
     dev = FakeFM1(image, identity="ota-FM-1_900", name="Felucca Update")
@@ -280,6 +281,26 @@ def against_js():
     ok(I.logical_image(raw) == r.stdout and I.product_of(raw) == r.stderr.decode(),
        f"logical_image / product_of == fm1pkg.js ({clean.name}, {I.product_of(raw)})")
     ok(I.LOADER_MARK in raw, f"{clean.name} carries the Felucca loader marker")
+    app, ota = (ROOT / "build/firmware.bin").read_bytes(), (ROOT / "build/loader/loader.bin").read_bytes()
+    ids = set(re.findall(rb"(?<!ota-)FM-1_\d+", app)) - {b"FM-1_015"}
+    ver = re.search(r'APP_VERSION "v([\d.]+)', (ROOT / "firmware/app/app.c").read_text()).group(1)
+    own = "FM-1_43383" + ver.replace(".", "").ljust(4, "0")
+    ok(ids == {own.encode()} and I.product_of(raw) == own, f"the app reports the package's identity, its version's: {own} ({ids})")
+    ok(set(re.findall(rb"ota-FM-1_\d+", ota)) == {b"ota-FM-1_900"} and (ROOT / "build/loader/ota.bin").read_bytes() in raw,
+       "the update loader stays ota-FM-1_900 (the Firmware Hub resumes only ota-FM-1_9xx)")
+
+    # the ways in and out: from 0.2 and others (FM-1_900), a write cut short, and to another firmware
+    image = I.logical_image(raw)
+    dev = FakeFM1(image, identity="FM-1_900", name="Felucca", after_write=own)
+    rc, out, err = cli([str(clean), "--yes"], dev)
+    ok(rc == 0 and dev.bad == 0 and dev.identity == own, "from a firmware with FM-1_900 (our 0.2 too): installed")
+    dev = FakeFM1(image, identity="ota-FM-1_900", name="Felucca Update", after_write=own)
+    rc, out, err = cli([str(clean), "--yes"], dev)
+    ok(rc == 0 and dev.bad == 0 and dev.identity == own, "a write cut short: goes on with the loader as it is")
+    other = package("FM-1_9010400")
+    dev = FakeFM1(I.logical_image(other), identity=own, name="Felucca", after_write="FM-1_9010400")
+    rc, out, err = cli([pkgfile("other.fwsc", other), "--yes"], dev)
+    ok(rc == 0 and dev.bad == 0 and dev.identity == "FM-1_9010400", "from this firmware to another one")
 
 
 def official():
@@ -291,11 +312,11 @@ def official():
     raw = v15.read_bytes()
     ok(hashlib.sha256(raw).hexdigest() == I.STOCK_V15_SHA256 and I.STOCK_V15_PATH == str(v15.resolve()),
        "vendor/m-vave/FM-1_015.fwsc is the official V15 (its SHA-256), the one --stock installs")
-    dev = FakeFM1(I.logical_image(raw), identity="FM-1_900", name="Felucca", after_write="FM-1_015")
+    dev = FakeFM1(I.logical_image(raw), identity="FM-1_433830300", name="Felucca", after_write="FM-1_015")
     rc, out, err = cli([str(v15), "--yes"], dev)
     ok(rc == 0 and dev.bad == 0 and "FM-1_015" in out and dev.identity == "FM-1_015",
        "official V15 (FM-1.fwsc) from Felucca: installed without --force, back as FM-1_015")
-    dev = FakeFM1(I.logical_image(raw), identity="FM-1_900", name="Felucca", after_write="FM-1_015")
+    dev = FakeFM1(I.logical_image(raw), identity="FM-1_433830300", name="Felucca", after_write="FM-1_015")
     rc, out, err = cli(["--stock", "--yes"], dev)
     ok(rc == 0 and dev.bad == 0 and dev.identity == "FM-1_015", "--stock: the V15 in vendor/m-vave/, no file to give")
     try:                                             # (argparse's error: exit 2)
@@ -305,7 +326,7 @@ def official():
     ok(rc == 2, "--stock with a PACKAGE too: refused")
     bad = bytearray(raw)
     bad[-1] ^= 1
-    dev = FakeFM1(I.logical_image(bytes(bad)), identity="FM-1_900", name="Felucca")
+    dev = FakeFM1(I.logical_image(bytes(bad)), identity="FM-1_433830300", name="Felucca")
     rc, out, err = cli([pkgfile("v15mod.fwsc", bytes(bad)), "--yes"], dev)
     ok(rc == 2 and "official V15" in err and dev.sent == [], "a modified V15 is still refused (no MIDI)")
 

@@ -50,7 +50,10 @@ SDK_SHA256 = {
     "cfg/eq_cfg_hw.bin": "41167491bffed4651750719c973d2758adeb9021a5670d02d6a53c85ed80ea7d",
 }
 
-PRODUCT = "FM-1_900"                # package identity: the installers check it; keep it (see the fm1-platform skill)
+# the package identity, "FM-1_<number>": the installers check it. This firmware's own number (The Firmware Hub lists none
+# without one): 43383 + the app's version in four digits, X.Y.Z.W. Only the app reports it: the update loader stays
+# "ota-FM-1_900", byte for byte Felucca's (installers go by "ota-FM-1", and the hub resumes only ota-FM-1_9xx)
+ID_PREFIX = "FM-1_43383"
 VERSION = None                      # APP_VERSION for release builds (default: firmware/app/app.c)
 NAME = "firmware"                   # the output files' stem (build/firmware.bin, .fwsc)
 
@@ -184,13 +187,22 @@ def ld_regions():
     return regs
 
 
+def product():
+    """the identity of this build: --release, else APP_VERSION in app.c"""
+    v = VERSION or re.search(r'^#define APP_VERSION "([^"]+)"', (FW / "app" / "app.c").read_text(), re.M).group(1)
+    m = re.fullmatch(r"v(\d(?:\.\d){1,3})(-[a-z0-9]+)?", v)
+    if not m:
+        raise SystemExit(f"APP_VERSION {v!r}: use vX.Y, vX.Y.Z, vX.Y.Z.W or vX.Y-suffix, one digit each")
+    return ID_PREFIX + m.group(1).replace(".", "").ljust(4, "0")
+
+
 def build_app():
     flags = [*CFLAGS, "-Ifirmware/hal", "-Ifirmware/src", "-Ifirmware/app", "-Ibuild/gen"]
     for flag in ("FELUCCA_FLASH", "FELUCCA_OTA", "FELUCCA_OTA_DRYRUN", "FELUCCA_OTA_RAMONLY", "FELUCCA_UART"):
         v = os.environ.get(flag)    # unset: the default in firmware/src/firmware.c
         if v in ("0", "1"):
             flags.append(f"-D{flag}={v}")
-    flags.append(f'-DFELUCCA_ID="{PRODUCT}"')
+    flags.append(f'-DFELUCCA_ID="{product()}"')
     if VERSION:
         flags.append(f'-DAPP_VERSION="{VERSION}"')
     # firmware.c goes to LLVM IR without the optimizer, the main-loop functions (UI, stores) are
@@ -332,7 +344,7 @@ def main():
     ap.add_argument("--sdk", type=Path, help="JieLi AC79 SDK checkout (default: $AC79_SDK)")
     a = ap.parse_args()
     name = f"{NAME}.fwsc"
-    if a.release:                   # the app's version; the package identity stays FM-1_900
+    if a.release:                   # the app's version, and with it the package identity
         if not re.fullmatch(r"\d\.\d(?:\.\d){0,2}(-[A-Za-z0-9]+)?", a.release):
             raise SystemExit(f"--release {a.release}: use X.Y, X.Y.Z, X.Y.Z.W or X.Y-suffix, one digit each")
         VERSION = "v" + a.release.lower()      # e.g. v1.0, v1.1-rc1
@@ -358,11 +370,11 @@ def main():
         print("  FAIL ", e)
     if errors:
         raise SystemExit("build: checks failed")
-    pkg = fm1pkg_make.ufw(fm1pkg_make.flash_image(img, fm1pkg_make.KEY), ota, PRODUCT)
+    pkg = fm1pkg_make.ufw(fm1pkg_make.flash_image(img, fm1pkg_make.KEY), ota, product())
     (OUT / name).write_bytes(pkg)
     print(f"app      {OUT / (NAME + '.bin')}  {len(img)} B")
     print(f"loader   {LDR / 'ota.bin'}  {len(ota)} B")
-    print(f"package  {OUT / name}  {len(pkg)} B, identity {PRODUCT}")
+    print(f"package  {OUT / name}  {len(pkg)} B, identity {product()}")
     if a.release:                   # what a release carries: the package, the app and every licence they need
         rel = OUT / f"release-{a.release}"
         shutil.rmtree(rel, ignore_errors=True)

@@ -11,7 +11,9 @@
 #include <string.h>
 #define __attribute__(x)   /* (the sources' .pool sections: no Mach-O section names) */
 
-#define FELUCCA_ID "FM-1_900"
+#ifndef FELUCCA_ID
+#define FELUCCA_ID "FM-1_433830300"
+#endif
 #define FELUCCA_OTA_DRYRUN 0
 
 static uint8_t nor[0x100000];

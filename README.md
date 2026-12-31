@@ -3,7 +3,8 @@
 An eight-voice texture and drone sampler for the **M-VAVE FM-1** pocket synthesizer: custom firmware, `fft` for short.
 
 > **Version 0.2 runs on a real FM-1**: one unit so far, a newer one (UCUN flash), installed over USB from the official
-> V15 on 2026-12-31. The audio load with all voices, saving and MIDI are still to be checked on it. The FM-1 has no
+> V15 on 2026-12-31. The audio load with all voices, saving and MIDI are still to be checked on it. 0.3 (its own
+> package identity, for The Firmware Hub) has not been installed yet. The FM-1 has no
 > recovery button: read [Safety](#safety) before you install anything.
 
 ![The texture, grains, LFO and sequencer pages](docs/screens.png)
@@ -52,7 +53,7 @@ recover. So the working order is always **host tests → browser emulator → ca
 - The platform keeps the ways back: the boot guard sends the unit to the chip's boot mode (`WL80UBOOT`) after two
   failed boots; OCT− and OCT+ held 5 s does the same on purpose; the update entry accepts a new package over USB
   while the firmware runs. Do not remove or bypass them, and do not change `firmware/loader/`, the boot guard, the
-  package identity (`FM-1_900`) or the update path.
+  package identity (`FM-1_43383` + version) or the update path.
 - This firmware has run on one FM-1 only. Have the recovery hardware at hand for an install:
   [FM-1-transporter](https://github.com/kurogedelic/FM-1-transporter) (a Seeed XIAO RP2040 on the FM-1's USB lines,
   which reads and writes the flash from the boot mode). Back up the flash first.

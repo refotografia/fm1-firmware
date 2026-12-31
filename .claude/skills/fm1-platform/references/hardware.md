@@ -115,8 +115,11 @@ transport stopped). A NOR sector takes typically ~100 000 erase cycles: no savin
 
 ## Packages and identity
 
-`build.py` writes `build/firmware.fwsc`: app + the update loader + the three SDK files, identity `FM-1_900`; a
-release (`./build.sh --release X.Y`) only changes the app's version string. The installers check the identity and
+`build.py` writes `build/firmware.fwsc`: app + the update loader + the three SDK files, identity `FM-1_43383` + the
+app's version in four digits (0.3: `FM-1_433830300`); a release (`./build.sh --release X.Y`) changes the version string
+and with it the identity. The number is this firmware's own, as The Firmware Hub asks. The loader keeps
+`ota-FM-1_900`: installers go by `ota-FM-1`, and the hub resumes a cut write only on `ota-FM-1_9xx`; most firmwares with
+a number of their own do the same. The installers check the identity and
 find the FM-1 by its USB name; keep both. The update loader in the package is byte for byte Felucca's / M-Vave-OP1's
 (the one proven on real units): `firmware/loader/` is not to be changed.
 
