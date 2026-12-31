@@ -2,8 +2,9 @@
 
 An eight-voice texture and drone sampler for the **M-VAVE FM-1** pocket synthesizer: custom firmware, `fft` for short.
 
-> **Version 0.1 has never run on a real FM-1.** It passes its host tests and plays in the browser emulator, nothing
-> more. The FM-1 has no recovery button: read [Safety](#safety) before you install anything.
+> **Version 0.2 runs on a real FM-1**: one unit so far, a newer one (UCUN flash), installed over USB from the official
+> V15 on 2026-12-31. The audio load with all voices, saving and MIDI are still to be checked on it. The FM-1 has no
+> recovery button: read [Safety](#safety) before you install anything.
 
 ![The texture, grains, LFO and sequencer pages](docs/screens.png)
 
@@ -52,9 +53,11 @@ recover. So the working order is always **host tests → browser emulator → ca
   failed boots; OCT− and OCT+ held 5 s does the same on purpose; the update entry accepts a new package over USB
   while the firmware runs. Do not remove or bypass them, and do not change `firmware/loader/`, the boot guard, the
   package identity (`FM-1_900`) or the update path.
-- Until this firmware has run on a real FM-1, have the recovery hardware at hand for an install:
+- This firmware has run on one FM-1 only. Have the recovery hardware at hand for an install:
   [FM-1-transporter](https://github.com/kurogedelic/FM-1-transporter) (a Seeed XIAO RP2040 on the FM-1's USB lines,
   which reads and writes the flash from the boot mode). Back up the flash first.
+- Newer FM-1s have another flash chip (UCUN, id `B36014`; older ones Puya, `856014`). Version 0.1
+  neither saves nor updates on them: do not install it there. The transporter's web page (v0.1.0) refuses that chip.
 - Way back while a firmware still starts: `python3 tools/fm1_install.py --stock`, the web installer's "Return to
   official V15", or M-VAVE's own updater.
 

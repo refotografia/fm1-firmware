@@ -8,7 +8,7 @@
 #endif
 #define APP_SHORT "fft"          /* where the whole name does not fit */
 #ifndef APP_VERSION
-#define APP_VERSION "v0.1"       /* build.py --release X.Y */
+#define APP_VERSION "v0.2"       /* build.py --release X.Y */
 #endif
 #define APP_ID 0x3876C6BFu       /* this app's records in the store (store.c): every app its own */
 

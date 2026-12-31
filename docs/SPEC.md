@@ -150,4 +150,5 @@ samples in one preset.
 4. Done: chorus and LFO; scales.
 5. Done: the sequencer.
 6. Done: the GRAIN mode; resampling.
-7. Polish, load and memory measurements, first install with recovery hardware at hand.
+7. First install done (0.2, 2026-12-31, a unit with UCUN flash, recovery hardware proven first): starts, sounds good,
+   the screens work. To do: load measurements, saving and MIDI on the unit, polish.
