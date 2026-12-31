@@ -89,12 +89,13 @@ static void fm1_fault(const fm1_crash_t *c)
     fm1_reboot();
 }
 
-/* the flash: the expected 1 MiB part, else the firmware stays RAM-only (flash_ok 0: st_* and the update refuse) */
+/* the flash: a known 1 MiB part (fm1_flash_id.h), else the firmware stays RAM-only (flash_ok 0: st_* and the update refuse) */
 static void flash_boot(void)
 {
 #if FELUCCA_FLASH
     uint32_t f = irq_save();
-    flash_ok = FL_FAR(fl_jedec_ram)() == 0x856014u;
+    uint32_t id = FL_FAR(fl_jedec_ram)();
+    flash_ok = FL_ID_OK(id);
     irq_restore(f);
     if (flash_ok)
         fl_plain_window_init();                 /* flash above 0x93000 reads as plaintext through XIP */

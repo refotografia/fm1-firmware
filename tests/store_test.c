@@ -48,6 +48,7 @@ static int st_prog(uint32_t off, const void *src, uint32_t n)
     return 0;
 }
 
+#include "../firmware/hal/fm1_flash_id.h"
 #include "../firmware/src/store.c"
 
 static int failed;
@@ -71,6 +72,8 @@ int main(void)
         b[i] = (uint8_t)(i * 13u + 1u);
     }
 
+    check("flash chips: Puya and UCUN known, others not", FL_ID_OK(0x856014u) && FL_ID_OK(0xB36014u) && !FL_ID_OK(0u) &&
+          !FL_ID_OK(0xFFFFFFu) && !FL_ID_OK(0x856015u) && !FL_ID_OK(0xB36015u));
     check("empty flash: no record", store_load(3, APP, r, sizeof r) == -1);
     check("save: ok", store_save(3, APP, a, sizeof a) == 0);
     memset(r, 0, sizeof r);

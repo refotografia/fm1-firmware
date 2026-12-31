@@ -56,6 +56,9 @@ heavy ISR slows the UI; Felucca sheds voices above 85 %. Keep the app's load wel
 
 ### Flash (1 MB SPI NOR, XIP at 0x02000000)
 
+Two parts are in use: Puya (JEDEC 0x856014) and, on newer units, UCUN UC25HQ80 (0xB36014). `hal/fm1_flash_id.h` lists
+them; on any other the firmware neither saves nor takes an update, so it could not be replaced over USB.
+
 | Range | What | Who may write |
 | --- | --- | --- |
 | 0x00000 .. 0x03FFF | boot code (SPL), chip config | nobody (only a full package install) |
