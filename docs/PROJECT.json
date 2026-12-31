@@ -3,7 +3,7 @@
   "title": "fm1-firmware-thing",
   "description": "An eight-voice texture and drone sampler with chorus and a 16-step sequencer.",
   "kind": "sampler",
-  "version": "0.3",
+  "version": "0.4",
   "authors": "Guilherme Maranhão",
   "year": 2026,
   "app_id": "0x3876C6BF",

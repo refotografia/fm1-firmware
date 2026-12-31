@@ -12,7 +12,7 @@ The recordings are the author's own WAV files. The FM-1 has no audio input: fft 
 | Control | What it does |
 | --- | --- |
 | 27 keys (F3..G5) | Play the current sample, pitched. With REC on: enter notes into the current step. On the SEQ page with REC off: the 16 white keys select steps 1..16 |
-| OCT- / OCT+ | Octave down / up, -3..+3. Both held 5 s is the platform's recovery gesture and stays so |
+| OCT- / OCT+ | Octave down / up, -3..+3. Lit while the octave is moved. Both held 5 s is the platform's recovery gesture and stays so |
 | ARP | HOLD on / off (the FM-1 has no key printed HOLD). On: released notes go on sounding, pressing a latched key again releases it. Off: all latched notes release |
 | HOME | Texture page; from any page. Pressed again in GRAIN mode: the GRAINS page, and back |
 | FX, ENV, LFO, EDIT, SCL, GLO | Their pages; pressed again: back to HOME |
@@ -36,8 +36,15 @@ The recordings are the author's own WAV files. The FM-1 has no audio input: fft 
 | LFO | Rate | Depth | Shape: sine, triangle, random | Target: start, filter, pitch, level; in GRAIN mode also size, density, spread, scan |
 | EDIT | Tune, semitones | Fine tune | Filter resonance | Preset level |
 | SCL | Scale: chromatic, major, minor, pentatonic, whole tone | Root | - | - |
-| GLO | MIDI channel: all, 1..16 | Palette | LEDs on / off | - |
+| GLO | MIDI channel: all, 1..16 | Palette | LEDs: off, on, dim, active | - |
 | SEQ | Tempo | Gate | Swing | Length, 1..16 steps |
+
+## LEDs
+
+Every button and key glows faintly from power-on; what is on is fully lit: the page's button, a pressed button, HOLD,
+PLAY, REC, OCT- or OCT+ while the octave is moved, the keys that sound. On the SEQ page the white keys are the steps:
+filled ones lit, the cursor blinking, the rest of the pattern's length glowing, the other keys dark. LEDS on the GLO
+page: ON (this), DIM (a darker glow), ACTIVE (no glow, only what is on), OFF.
 
 ## Screens
 

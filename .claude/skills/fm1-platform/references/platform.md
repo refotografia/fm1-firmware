@@ -78,7 +78,7 @@ sequencer clock, render the voices. Rules:
 
 ## LEDs
 
-`fm1_led_key(id, on)`: ids 0..13 the buttons by matrix id (`panel.btn[B_x]`), 14..40 the note keys. The HAL also has
+`fm1_led_key(id, on)`, and `fm1_led_dim_key(id, on)` for the dim glow: ids 0..13 the buttons by matrix id (`panel.btn[B_x]`), 14..40 the note keys. The HAL also has
 a dim glow, a breathing level and a mid level per LED (`fm1_led_dim[]`, `fm1_led_breath[]`, `fm1_led_mid[]` per scan
 column, `fm1_led_dim_level`) and a power-on sweep (`fm1_led_anim_start`, hal/fm1_led_anim.h); Felucca's
 `ui_input.c ui_leds` shows how they combine. Set the LEDs every frame from the app's state.

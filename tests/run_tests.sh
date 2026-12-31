@@ -25,6 +25,7 @@
 cd "$(dirname "$0")/.."
 OUT=build/host
 mkdir -p "$OUT"
+rm -f "$OUT"/*_test "$OUT"/asan/*_test   # a test that does not compile fails: never the last build's program
 export AC79_SDK="${AC79_SDK:-$HOME/fw-AC79_AIoT_SDK}"
 CC="${CC:-cc} -O1 -ffp-contract=off -Wall -Wno-unused-function"
 APP_FLAGS="-Ibuild/gen -Ifirmware/src -Ifirmware/app -Itests"

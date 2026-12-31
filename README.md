@@ -3,8 +3,8 @@
 An eight-voice texture and drone sampler for the **M-VAVE FM-1** pocket synthesizer: custom firmware, `fft` for short.
 
 > **Version 0.2 runs on a real FM-1**: one unit so far, a newer one (UCUN flash), installed over USB from the official
-> V15 on 2026-12-31. The audio load with all voices, saving and MIDI are still to be checked on it. 0.3 (its own
-> package identity, for The Firmware Hub) has not been installed yet. The FM-1 has no
+> V15 on 2026-12-31. The audio load with all voices, saving and MIDI are still to be checked on it. 0.3, with its
+> own package identity, runs there too. 0.4 (the LEDs glow) has not been installed yet. The FM-1 has no
 > recovery button: read [Safety](#safety) before you install anything.
 
 ![The texture, grains, LFO and sequencer pages](docs/screens.png)

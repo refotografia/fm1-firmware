@@ -15,6 +15,7 @@ enum { V_START, V_LOOP, V_CUTOFF, V_CHORUS, V_CRATE, V_CDEPTH, V_WIDTH, V_ATT, V
        V_MODE, V_GSIZE, V_GSPREAD, V_GDENS, V_GSCAN, NV };
 enum { G_CHANNEL, G_PALETTE, G_LEDS, NG };
 enum { MODE_FORWARD, MODE_PINGPONG, MODE_ONESHOT, MODE_GRAIN, NMODE };
+enum { LEDS_OFF, LEDS_ON, LEDS_DIM, LEDS_ACTIVE, NLEDS };      /* the glow under the lit ones: ON, darker, none */
 enum { ST_REST, ST_NOTE, ST_TIE, NSTEP };
 enum { LT_START, LT_FILTER, LT_PITCH, LT_LEVEL, LT_SIZE, LT_DENS, LT_SPREAD, LT_SCAN };      /* L_TARGET */
 enum { F_INT, F_PCT, F_SIGN, F_CENT, F_ATT, F_REL, F_HZ, F_BPM, F_LIST, F_CHAN, F_DENS, F_SPCT };
@@ -26,7 +27,7 @@ static const char *const L_TARGET[] = {"START", "FILTER", "PITCH", "LEVEL", "SIZ
 static const char *const L_SCALE[] = {"CHROM", "MAJOR", "MINOR", "PENTA", "WHOLE"};
 static const char *const L_NOTE[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 static const char *const L_MODE[] = {"FORWARD", "PING-PONG", "ONE SHOT", "GRAIN"};
-static const char *const L_ONOFF[] = {"OFF", "ON"};
+static const char *const L_LEDS[] = {"OFF", "ON", "DIM", "ACTIVE"};    /* (stored: append only) */
 static const char *const L_STEP[] = {"REST", "NOTE", "TIE"};
 static const param_t PARAM[NV] = {
     [V_START] = {"START", 0, 99, 0, F_PCT, 0},       [V_LOOP] = {"LOOP", 1, 100, 100, F_PCT, 0},
@@ -48,7 +49,7 @@ static const param_t PARAM[NV] = {
 static const param_t GLOBAL[NG] = {
     [G_CHANNEL] = {"MIDI CH", 0, 16, 0, F_CHAN, 0},
     [G_PALETTE] = {"COLOUR", 0, NPALETTES - 1, 2, F_INT, 0},
-    [G_LEDS] = {"LEDS", 0, 1, 1, F_LIST, L_ONOFF},
+    [G_LEDS] = {"LEDS", 0, NLEDS - 1, LEDS_ON, F_LIST, L_LEDS},
 };
 
 typedef struct { uint8_t type, n, note[CHORD], spare[2]; } step_t;

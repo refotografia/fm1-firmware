@@ -8,7 +8,7 @@
 #endif
 #define APP_SHORT "fft"          /* where the whole name does not fit */
 #ifndef APP_VERSION
-#define APP_VERSION "v0.3"       /* build.py --release X.Y; the package identity follows it */
+#define APP_VERSION "v0.4"       /* build.py --release X.Y; the package identity follows it */
 #endif
 #define APP_ID 0x3876C6BFu       /* this app's records in the store (store.c): every app its own */
 
@@ -138,29 +138,42 @@ static void app_knobs(void)
         page_go(PG_HOME);
 }
 
+/* what can be pressed glows, what is on is lit */
 static void app_leds(void)
 {
-    uint32_t i, on = fm1_in.buttons, keys = 0, blink = (fm1_ms >> 8) & 1u;
+    uint32_t i, on = fm1_in.buttons, keys = 0, glow = (1u << 27) - 1u, blink = (fm1_ms >> 8) & 1u;
+    uint32_t mode = (uint32_t)set.g[G_LEDS], dim = mode == LEDS_ON || mode == LEDS_DIM;
     on |= panel_mask(PAGE[ui.page].btn);
+    if (snd.oct)                                 /* the octave is moved: seen without the finger on it */
+        on |= panel_mask(snd.oct < 0 ? B_OCTDN : B_OCTUP);
     if (snd.hold)
         on |= panel_mask(B_ARP);
     if (seq.run)
         on |= panel_mask(B_PLAY);
     if (rec.on)
         on |= panel_mask(B_REC);
-    if (snd.keys_off) {                          /* the steps on the white keys: filled ones lit, the cursor blinks */
-        for (i = 0; i < STEPS; i++)
+    if (snd.keys_off) {                          /* the steps on the white keys: filled ones lit, the cursor blinks; */
+        glow = 0;                                /* the pattern's length glows */
+        for (i = 0; i < STEPS; i++) {
             if (seq.run && seq.step == i ? cur.step[i].type == ST_REST
                                          : i == rec.cursor ? blink : cur.step[i].type != ST_REST)
                 keys |= 1u << WHITE_KEY[i];
+            if (i < (uint32_t)cur.v[V_LENGTH])
+                glow |= 1u << WHITE_KEY[i];
+        }
     } else
         keys = fm1_in.notes | snd.lit;
-    if (!set.g[G_LEDS])
+    if (mode == LEDS_OFF)
         on = keys = 0;
-    for (i = 0; i < 14u; i++)
+    fm1_led_dim_level(mode == LEDS_DIM);
+    for (i = 0; i < 14u; i++) {
         fm1_led_key(i, (int)((on >> i) & 1u));
-    for (i = 0; i < 27u; i++)
+        fm1_led_dim_key(i, (int)dim);
+    }
+    for (i = 0; i < 27u; i++) {
         fm1_led_key(14u + i, (int)((keys >> i) & 1u));
+        fm1_led_dim_key(14u + i, (int)(dim & (glow >> i)));
+    }
 }
 
 static void app_master(void)                     /* the MASTER pot (10 bits), smoothed, squared for the ear */

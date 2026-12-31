@@ -37,7 +37,7 @@ ok(p > 0.02 && p <= 0.5, `a key sounds (peak ${p.toFixed(3)})`);
 ok(leds()[14] === 1, "a key lights its LED");
 ex.web_keys(0);
 render(260);                                 // (the default RELEASE: 0.64 s)
-ok(render(20) === 0 && leds()[14] === 0, "released: silent, LED dark");
+ok(render(20) === 0 && leds()[14] === 2, "released: silent, its LED only glows");
 
 ex.web_buttons(1 << 10);                     // PLAY
 render(20);

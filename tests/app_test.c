@@ -180,7 +180,7 @@ static void screen(void)
 /* ---------------------------------------------------------------- controls --- */
 static void controls(void)
 {
-    uint32_t i;
+    uint32_t i, k;
     fresh();
     turn(EN_SELECT, 1);
     check("SELECT: the next sample, its id in the preset, unsaved", cur_smp == 1u && cur.smp_id == SMP[1].id && dirty);
@@ -220,9 +220,36 @@ static void controls(void)
     fm1_in.notes = 1u;
     host_frame();
     check("a held key lights", host_led[14]);
-    turn(EN_K3, -1);
-    check("GLO: LEDs off", !host_led[14] && !host_led[panel.btn[B_GLO]]);
+    for (i = 0, k = 0; i < 41u; i++)
+        k += host_dim[i];
+    check("LEDS ON: every button and key glows", set.g[G_LEDS] == LEDS_ON && k == 41u && !host_dim_lo);
+    turn(EN_K3, 1);
+    for (i = 0, k = 0; i < 41u; i++)
+        k += host_dim[i];
+    check("LEDS DIM: a darker glow, a held key still lit", k == 41u && host_dim_lo && host_led[14]);
+    turn(EN_K3, 1);
+    for (i = 0, k = 0; i < 41u; i++)
+        k += host_dim[i];
+    check("LEDS ACTIVE: no glow, what is on is lit", !k && host_led[14] && host_led[panel.btn[B_GLO]] && !host_led[15]);
+    turn(EN_K3, -3);
+    for (i = 0, k = 0; i < 41u; i++)
+        k += host_dim[i] + host_led[i];
+    check("LEDS OFF: all dark", set.g[G_LEDS] == LEDS_OFF && !k);
     fm1_in.notes = 0;
+    turn(EN_K3, 1);
+    press(B_HOME);
+    check("the octave where it was: OCT LEDs only glow", !snd.oct && !host_led[panel.btn[B_OCTUP]] && !host_led[panel.btn[B_OCTDN]]);
+    press(B_OCTUP);
+    check("an octave up: OCT+ stays lit, OCT- not", snd.oct == 1 && host_led[panel.btn[B_OCTUP]] && !host_led[panel.btn[B_OCTDN]]);
+    press(B_OCTDN);
+    press(B_OCTDN);
+    check("an octave down: OCT- stays lit, OCT+ not", snd.oct == -1 && !host_led[panel.btn[B_OCTUP]] && host_led[panel.btn[B_OCTDN]]);
+    snd.oct = 0;
+    press(B_SEQ);
+    turn(EN_K4, -4);
+    for (i = 0, k = 0; i < 27u; i++)
+        k |= (uint32_t)host_dim[14u + i] << i;
+    check("SEQ: the pattern's 12 steps glow, the other keys are dark", cur.v[V_LENGTH] == 12 && k == 0xd5ad5u);
 
     fresh();                                            /* the sequencer page */
     press(B_SEQ);

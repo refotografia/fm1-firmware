@@ -5,7 +5,7 @@
  * sets, an LED array, a simulated NOR flash and a render call. An app that uses a HAL call missing here: add a stub
  * (plain state the test can set and read), as the ones below. The host tests (tests/app_test.c) and the browser emulator (web/emu/emu.c) both include it.
  *   cc -O1 -Ibuild/gen -Ifirmware/src -Ifirmware/app ... (build/gen: ./build.sh generates the fonts and palettes)
- * The host's own: host_fb (RGB565), host_led[41] (key ids: 0..13 buttons, 14..40 note keys), host_frame() (one main
+ * The host's own: host_fb (RGB565), host_led[41] (key ids: 0..13 buttons, 14..40 note keys; host_dim[41] the glow), host_frame() (one main
  * loop pass: app_frame), host_render(out, frames) (stereo Q15 as the codec gets it, before the 24-bit shift),
  * host_midi(status, d1, d2) (a message on USB-MIDI IN), host_midi_out(&pkt) (what the app sent), nor[] (the flash
  * behind storage_hw.c's st_read / st_erase / st_prog and store.c). */
@@ -32,7 +32,7 @@ static volatile struct {
     uint32_t buttons;            /* bit i = matrix button i (0..13); panel.c maps labels to these */
     int16_t enc_steps[FM1_NENC]; /* + = clockwise, matrix encoder ids */
 } fm1_in;
-static uint8_t host_led[41];
+static uint8_t host_led[41], host_dim[41];
 static int32_t fm1_enc_take(uint32_t e)
 {
     int32_t s = fm1_in.enc_steps[e];
@@ -43,6 +43,11 @@ static void fm1_led_key(uint32_t id, int on)
 {
     if (id < sizeof host_led)
         host_led[id] = (uint8_t)(on != 0);
+}
+static void fm1_led_dim_key(uint32_t id, int on)
+{
+    if (id < sizeof host_dim)
+        host_dim[id] = (uint8_t)(on != 0);
 }
 /* the rest of the HAL's input and LED calls an app may use (hal/fm1_input.h, fm1_adc.h), as plain state */
 static __attribute__((unused)) uint8_t fm1_led[FM1_NCOL], fm1_led_dim[FM1_NCOL], fm1_led_breath[FM1_NCOL],
