@@ -212,6 +212,10 @@ static void preset_default(preset_t *p, uint32_t slot)
         factory_load(p, slot);
     preset_x(p, slot);
     preset_places(p, slot);
+    if (slot < FACTORY_N) {
+        factory_turing(p, slot);
+        factory_places(p, slot);
+    }
     preset_source(p);
 }
 

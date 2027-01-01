@@ -31,6 +31,66 @@ static double level(uint32_t frames, int32_t *pk)
     return sqrt(s / (2 * frames));
 }
 
+/* the author's notes from playing it (2027-01-01), as the screen shows them: START LOOP FILTER CHORUS, TURING's STEP
+ * CHANGE LENGTH SPAN, the LFO's RATE DEPTH SHAPE TARGET; what
+ * the notes leave alone is 0.7's. (P01's STEP was noted as 30 %; the dial has 29 and 32.) */
+static const struct { uint8_t n, on; const char *v[12]; } NOTES[] = {
+    {1, 1, {"0%", "100%", "40%", "55%", "29%", "70%", "16", "3"}},
+    {2, 1, {"0%", "100%", "33%", "25%", "118%", "100%", "5", "4"}},
+    {3, 1, {"19%", "54%", "70%", "40%", "84%", "50%", "8", "4", "0.08", "30%", "RANDOM", "START"}},
+    {4, 1, {"0%", "100%", "20%", "80%", "100%", "73%", "8", "3", "0.08", "25%", "SINE", "FILTER"}},
+    {5, 1, {"0%", "100%", "65%", "35%", "38%", "37%", "16", "4"}},
+    {6, 0, {"0%", "100%", "100%", "15%", "64%", "100%", "12", "4"}},
+    {7, 1, {"0%", "100%", "60%", "45%", "25%", "10%", "11", "2"}},
+    {8, 0, {"0%", "100%", "24%", "15%", "100%", "10%", "8", "2"}},
+    {9, 1, {"0%", "100%", "48%", "40%", "100%", "10%", "8", "2", "0.32", "15%", "RANDOM", "PITCH"}},
+    {10, 1, {"0%", "100%", "62%", "55%", "100%", "10%", "8", "2"}},
+    {11, 1, {"20%", "80%", "60%", "80%", "64%", "50%", "16", "4"}},
+    {12, 0, {"0%", "100%", "55%", "60%", "100%", "10%", "8", "2"}},
+    {13, 1, {"0%", "100%", "77%", "55%", "32%", "60%", "8", "2"}},
+    {14, 1, {"0%", "100%", "50%", "100%", "25%", "100%", "16", "4"}},
+    {15, 1, {"0%", "100%", "100%", "80%", "100%", "10%", "8", "2"}},
+    {16, 0, {"0%", "100%", "70%", "30%", "100%", "10%", "8", "2", "0.83", "100%", "TRI", "PITCH"}},
+    {17, 1, {"0%", "100%", "100%", "20%", "100%", "10%", "8", "2"}},
+    {18, 1, {"22%", "100%", "75%", "50%", "100%", "10%", "8", "2"}},
+    {19, 1, {"0%", "100%", "65%", "60%", "100%", "10%", "8", "2", "0.32", "50%", "SINE", "FILTER"}},
+    {20, 0, {"0%", "100%", "100%", "45%", "100%", "10%", "8", "2", "0.16", "12%", "SINE", "PITCH"}},
+};
+static void notes_kept(void)
+{
+    static const uint8_t V[12] = {V_START, V_LOOP, V_CUTOFF, V_CHORUS, X_TSTEP, X_TCHANGE, X_TLENGTH, X_TSPAN,
+                                  V_LRATE, V_LDEPTH, V_LSHAPE, V_LTARGET};
+    uint32_t i, k;
+    for (i = 0; i < sizeof NOTES / sizeof NOTES[0]; i++) {
+        int ok = 1;
+        preset_load(NOTES[i].n - 1u);
+        ok &= cur.x[X_TON] == NOTES[i].on;
+        for (k = 0; k < 12u && NOTES[i].v[k]; k++) {
+            char b[16];
+            int x = k >= 4u && k < 8u;
+            param_text(b, x ? &XPARAM[V[k]] : &PARAM[V[k]], x ? cur.x[V[k]] : cur.v[V[k]]);
+            if (strcmp(b, NOTES[i].v[k])) {
+                printf("  %s: %s, not %s\n", x ? XPARAM[V[k]].name : PARAM[V[k]].name, b, NOTES[i].v[k]);
+                ok = 0;
+            }
+        }
+        ok &= cur.x[X_PON] == (NOTES[i].n == 18u);      /* PLACES: in P18 alone */
+        check("as noted on the unit", NOTES[i].n, ok);
+    }
+    {
+        static const char *const P18[4] = {"1/16", "70%", "12", "100%"};
+        int ok = 1;
+        preset_load(17);
+        for (k = 0; k < 4u; k++) {
+            char b[16];
+            param_text(b, &XPARAM[X_PSTEP + k], cur.x[X_PSTEP + k]);
+            ok &= !strcmp(b, P18[k]);
+        }
+        check("its PLACES as noted", 18, ok);
+    }
+    preset_load(0);
+}
+
 int main(void)
 {
     uint32_t i, k, n;
@@ -43,11 +103,12 @@ int main(void)
     for (ok = SMP_N <= 24u, i = 0; i < SMP_N; i++)
         ok &= SMP[i].id > 10u && SMP[i].id < RAM_ID;
     check("the recordings alone, no test sounds", 0, ok);
-    check("power-on: P01 is HD01, forward, FILTER 45, CHORUS 65", 0, !strcmp(SMP[cur_smp].name, "HD01") && set.preset == 0u &&
-          cur.v[V_MODE] == MODE_FORWARD && cur.v[V_CUTOFF] == 45 && cur.v[V_CHORUS] == 65 && !dirty && !smp_missing);
+    check("power-on: P01 is HD01, forward, FILTER 40, CHORUS 55", 0, !strcmp(SMP[cur_smp].name, "HD01") && set.preset == 0u &&
+          cur.v[V_MODE] == MODE_FORWARD && cur.v[V_CUTOFF] == 40 && cur.v[V_CHORUS] == 55 && !dirty && !smp_missing);
     preset_load(1);
-    check("P02 is HD03, ping-pong, FILTER 33, CHORUS 100", 0, !strcmp(SMP[cur_smp].name, "HD03") && cur.v[V_MODE] == MODE_PINGPONG &&
-          cur.v[V_CUTOFF] == 33 && cur.v[V_CHORUS] == 100);
+    check("P02 is HD03, ping-pong, FILTER 33, CHORUS 25", 0, !strcmp(SMP[cur_smp].name, "HD03") && cur.v[V_MODE] == MODE_PINGPONG &&
+          cur.v[V_CUTOFF] == 33 && cur.v[V_CHORUS] == 25);
+    notes_kept();
     check("twenty of them", 0, FACTORY_N == 20u && sizeof FACTORY / sizeof FACTORY[0] == 20u);
     for (i = 0; i < FACTORY_N; i++) {
         const factory_t *f = &FACTORY[i];
