@@ -206,5 +206,6 @@ samples in one preset.
 7. Done: TURING and TIDE (0.5), PLACES (0.6), SOURCE (0.7).
 8. First install done (0.2, 2026-12-31, a unit with UCUN flash, recovery hardware proven first): starts, sounds good,
    the screens work. Saving, MIDI over USB and resuming an install whose cable was pulled (0.7 over 0.7: nothing to erase) work, and so does
-   leaving 0.7 for another firmware (AMB-1, 2027-01-01) and coming back from it. Not reported yet: whether saved presets outlive that. To do: MIDI
+   leaving 0.7 for another firmware (AMB-1, 2027-01-01) and coming back from it. The saved presets were gone after
+   that, cause not found yet: by its source AMB-1 writes elsewhere (0xFC000, 0xDC000), and so does our loader. To do: MIDI
    over TRS, a cut while a new version is written, polish.
