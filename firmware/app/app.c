@@ -4,7 +4,7 @@
  * the controls, the LEDs; the parts are data.c (presets), seq.c (the pattern), sound.c (the audio ISR), ui.c (the
  * screens), included below in dependency order. */
 #ifndef APP_NAME
-#define APP_NAME APP_LINE1 APP_LINE2
+#define APP_NAME "fm1-firmware-thing"    /* (web/make_site.py and web/emu/build.sh read this line) */
 #define APP_LINE1 "fm1-firmware-"                /* the start screen's two lines: in the large font it is too wide for one */
 #define APP_LINE2 "thing"
 #endif
@@ -58,6 +58,8 @@ static void app_buttons(uint32_t pressed)
         else if (!ui.result) {
             for (p = 0; p < PHRASE && !phrase_new; p++)          /* the phrase as it has become */
                 cur.phrase[p] = tur.cell[p];
+            for (p = 0; p < PHRASE && !place_new; p++)
+                cur.place[p] = pl.cell[p];
             ui.result = preset_save(ui.slot) ? -1 : 1;
             ui.slot_used = (uint8_t)preset_used(ui.slot);
         }
@@ -66,7 +68,7 @@ static void app_buttons(uint32_t pressed)
         if (pressed & panel_mask(PAGE[p].btn))
             page_go(ui.page == PG_SAVE && p == PG_HOME ? ui.back
                     : p == PG_HOME && ui.page == p && cur.v[V_MODE] == MODE_GRAIN ? PG_GRAIN     /* HOME again: the grains */
-                    : p == PG_SEQ ? (ui.page == PG_TURING ? PG_SEQ : ui.page == PG_SEQ ? PG_HOME : PG_TURING)
+                    : p == PG_SEQ ? (ui.page == PG_TURING ? PG_PLACES : ui.page == PG_PLACES ? PG_SEQ : ui.page == PG_SEQ ? PG_HOME : PG_TURING)
                     : p == PG_LFO && ui.page == PG_LFO ? PG_TIDE
                     : ui.page == p || (p == PG_LFO && ui.page == PG_TIDE) ? PG_HOME : p);
     if (pressed & panel_mask(B_ARP))
@@ -112,6 +114,10 @@ static void app_knobs(void)
         phrase_make(&cur, (uint32_t)wrap(cur.x[X_TSEED] + s, 10000));
         phrase_new = 1;
         dirty = 1;
+    } else if (s && ui.page == PG_PLACES) {
+        place_make(&cur, (uint32_t)wrap(cur.x[X_PSEED] + s, 10000));
+        place_new = 1;
+        dirty = 1;
     } else if (s && ui.page != PG_SAVE) {
         uint32_t to = cur_smp;
         for (k = s < 0 ? -s : s; k; k--)
@@ -121,8 +127,8 @@ static void app_knobs(void)
     s = panel_enc(EN_ALGO);
     if (s && ui.page == PG_SEQ)
         step_type(rec.cursor, (uint32_t)wrap(cur.step[rec.cursor].type + s, NSTEP));
-    else if (s && ui.page == PG_TURING) {
-        cur.x[X_TON] = s > 0;
+    else if (s && (ui.page == PG_TURING || ui.page == PG_PLACES)) {
+        cur.x[ui.page == PG_TURING ? X_TON : X_PON] = s > 0;
         dirty = 1;
     } else if (s && ui.page != PG_SAVE) {
         cur.v[V_MODE] = (int16_t)wrap(cur.v[V_MODE] + s, NMODE);

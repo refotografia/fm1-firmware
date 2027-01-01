@@ -42,7 +42,9 @@ def product_of(raw):
 
 def app_name():
     m = re.search(r'^#define APP_NAME "([^"]*)"', (ROOT / "firmware/app/app.c").read_text(), re.M)
-    return m.group(1) if m else "Firmware"
+    if not m:
+        raise SystemExit("make_site: no #define APP_NAME \"...\" in firmware/app/app.c")
+    return m.group(1)
 
 
 def main(pkg, version, out, name=None):

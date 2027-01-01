@@ -18,12 +18,12 @@ The recordings are the author's own WAV files. The FM-1 has no audio input: fft 
 | HOME | Texture page; from any page. Pressed again in GRAIN mode: the GRAINS page, and back |
 | FX, ENV, EDIT, SCL, GLO | Their pages; pressed again: back to HOME |
 | LFO | The LFO page; again: TIDE; again: back to HOME |
-| SEQ | The TURING page; again: SEQUENCE; again: back to HOME |
-| PLAY | Start / stop, on any page: TURING when it is on, else the sequence |
+| SEQ | The TURING page; again: PLACES; again: SEQUENCE; again: back to HOME |
+| PLAY | Start / stop, on any page: TURING when it is on, else the sequence; PLACES, when it is on, with either |
 | REC | On the SEQUENCE page: step entry on / off. On any other: the RESAMPLE page; again there: records what plays |
 | SAVE | Once: asks which slot (PRESETS chooses, the current one is offered); again: stores the preset and settings. Any page button cancels |
-| SELECT | Choose the sound: the built-in ones, then the resampled ones by number; on the SEQUENCE page: move the step cursor; on TURING: another phrase (back: the one before) |
-| ALGORITHM | Loop mode: FORWARD, PING-PONG, ONE SHOT, GRAIN; on the SEQUENCE page: step type NOTE, TIE, REST; on TURING: on / off |
+| SELECT | Choose the sound: the built-in ones, then the resampled ones by number; on the SEQUENCE page: move the step cursor; on TURING and PLACES: another phrase, other places (back: the ones before) |
+| ALGORITHM | Loop mode: FORWARD, PING-PONG, ONE SHOT, GRAIN; on the SEQUENCE page: step type NOTE, TIE, REST; on TURING and PLACES: on / off |
 | PRESETS | Load preset 1..32 |
 | KNOB 1..4 | The four values of the current page |
 | MASTER | Output level |
@@ -41,6 +41,7 @@ The recordings are the author's own WAV files. The FM-1 has no audio input: fft 
 | SCL | Scale: chromatic, major, minor, pentatonic, whole tone | Root | - | - |
 | GLO | MIDI channel: all, 1..16 | Palette | LEDs: off, on, dim, active | - |
 | TURING | Step, 25..400 % of the envelope | Change, 0..100 % | Length, 1..16 | Span, 1..4 octaves |
+| PLACES | Step, 1/16..4 bars | Change, 0..100 % | Length, 1..16 | Range, 0..100 % |
 | SEQUENCE | Tempo | Gate | Swing | Length, 1..16 steps |
 
 ## LEDs
@@ -74,6 +75,9 @@ A line for each of the three, as wide as its depth, with a mark where it is now 
 ### TURING
 The phrase as bars, as high as their notes; the one that plays in the accent, those beyond LENGTH dim. Under it how long
 a step is in seconds and the note that plays (stopped: the scale). On top ON or OFF.
+
+### PLACES
+The waveform, as far as RANGE reaches bright, a mark under it for each place and a line through the one being read. ON or OFF.
 
 ### SEQUENCE
 TURING IS ON in the corner while PLAY plays that instead. Two rows of 8 step cells: empty, note, tie; the cursor framed, the playing step lit. Under them the notes of the
@@ -136,6 +140,11 @@ The name fm1-firmware-thing on two lines and the version, all in the large font,
   below 100 % the notes overlap, above there is silence between them. 60 ms a step at least. ENV changes it at once.
 - Its notes: the preset's scale and root (pentatonic while the scale is CHROM), SPAN octaves around C4, moved by OCT.
 - PLAY starts at the phrase's first note; SELECT on the page or another preset starts anew. SAVE keeps the phrase as it has become.
+- PLACES: TURING's twin for the recording, off until ALGORITHM turns it on. While PLAY runs a row of LENGTH places goes
+  round, a step each STEP of the TEMPO (no swing), CHANGE as above. A place lies between START and the recording's end, RANGE
+  how much of that they reach. It moves every sounding voice, whoever plays it: in GRAIN mode with the next grains, in the
+  other modes at once (at RANGE 0 each step begins again at START). LFO and TIDE add to it. After stop the place stays while
+  anything sounds. SELECT and SAVE as for TURING.
 - TURING is on in every preset without a pattern, off in those with one. Writing a step turns it off.
 - One pattern per preset: 1..16 steps (sixteenths), each NOTE with up to 4 notes, TIE or REST. TIE keeps the step before
   sounding, for long drones.
@@ -149,7 +158,7 @@ The name fm1-firmware-thing on two lines and the version, all in the large font,
 ## What is stored
 
 - 32 presets, one store record each (slots 0..31): sample, loop mode, every page value but GLO's, the pattern, the tempo,
-  the phrase. Presets saved before 0.5 are kept: those with a pattern play it, the others get TURING.
+  the phrase, the places. Presets saved before 0.5 are kept: those with a pattern play it, the others get TURING.
 - Settings (slot 32): GLO values, the last preset. Slots 33..35 stay free.
 - Written only on SAVE, with the sound faded out for about 50 ms. Unsaved edits are lost at power-off and when another
   preset is loaded; a mark beside the preset number shows unsaved edits.
@@ -180,6 +189,6 @@ samples in one preset.
 4. Done: chorus and LFO; scales.
 5. Done: the sequencer.
 6. Done: the GRAIN mode; resampling.
-7. Done (0.5): TURING and TIDE. Next: a second TURING for the place in the recording, and the written sequence as its source.
+7. Done: TURING and TIDE (0.5), PLACES (0.6). Next: the written sequence as TURING's source.
 8. First install done (0.2, 2026-12-31, a unit with UCUN flash, recovery hardware proven first): starts, sounds good,
    the screens work. To do: load measurements, saving and MIDI on the unit, polish.

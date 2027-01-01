@@ -75,6 +75,7 @@ static void fresh(void)                                 /* a unit straight from 
     memset(&rec, 0, sizeof rec);
     memset(&tur, 0, sizeof tur);
     memset(&tide, 0, sizeof tide);
+    memset(&pl, 0, sizeof pl);
     memset(&ui, 0, sizeof ui);
     memset(&rs, 0, sizeof rs);
     memset(ram, 0, sizeof ram);
@@ -105,8 +106,8 @@ static void power_cycle(void)                           /* the app's RAM gone, t
 /* ---------------------------------------------------------------- screens --- */
 static void screen(void)
 {
-    static const uint8_t PG[10] = {PG_HOME, PG_FX, PG_ENV, PG_LFO, PG_EDIT, PG_SCL, PG_GLO, PG_SEQ, PG_TURING, PG_TIDE};
-    static const char *const PN[10] = {"home", "fx", "env", "lfo", "edit", "scl", "glo", "seq", "turing", "tide"};
+    static const uint8_t PG[11] = {PG_HOME, PG_FX, PG_ENV, PG_LFO, PG_EDIT, PG_SCL, PG_GLO, PG_SEQ, PG_TURING, PG_TIDE, PG_PLACES};
+    static const char *const PN[11] = {"home", "fx", "env", "lfo", "edit", "scl", "glo", "seq", "turing", "tide", "places"};
     uint32_t i, k;
     int all = 1;
     const char *c = APP_NAME APP_VERSION;
@@ -116,7 +117,7 @@ static void screen(void)
     for (; *c; c++)
         all &= glyph_at(&AF_L, (uint8_t)*c) >= 0;
     check("boot: every character of the name and the version is in the large font", all);
-    check("... and the name fits the screen", text_w(&AF_L, APP_LINE1) <= 232 && text_w(&AF_L, APP_LINE2) <= 232 && !strcmp(APP_NAME, "fm1-firmware-thing"));
+    check("... and the name fits the screen", text_w(&AF_L, APP_LINE1) <= 232 && text_w(&AF_L, APP_LINE2) <= 232 && !strcmp(APP_NAME, APP_LINE1 APP_LINE2));
     shot("boot");
     for (i = 0; i < 70u; i++)
         host_frame();
@@ -128,7 +129,7 @@ static void screen(void)
     host_frame();
     check("app_redraw: every strip drawn again", ink_rows(0, 26) > 5u && ink_rows(28, 148) > 40u && ink_rows(164, 234) > 40u);
 
-    for (i = 0; i < 10u; i++) {
+    for (i = 0; i < 11u; i++) {
         if (i)
             go(PG[i]);
         check(PN[i], ui.page == PG[i] && ink_rows(28, 148) > 10u && host_led[panel.btn[PAGE[PG[i]].btn]]);
@@ -155,9 +156,11 @@ static void screen(void)
     press(B_SEQ);
     k = ui.page == PG_TURING;
     press(B_SEQ);
+    k &= ui.page == PG_PLACES;
+    press(B_SEQ);
     k &= ui.page == PG_SEQ;
     press(B_SEQ);
-    check("SEQ: TURING, SEQUENCE, HOME", k && ui.page == PG_HOME);
+    check("SEQ: TURING, PLACES, SEQUENCE, HOME", k && ui.page == PG_HOME);
     press(B_LFO);
     k = ui.page == PG_LFO;
     press(B_LFO);
@@ -170,7 +173,7 @@ static void screen(void)
     check("from another page: the first one again", ui.page == PG_TURING);
     press(B_HOME);
 
-    for (i = 0; i < 10u; i++) {                          /* the widest values: every list entry, both ends */
+    for (i = 0; i < 11u; i++) {                          /* the widest values: every list entry, both ends */
         int32_t e;
         ui.page = PG_HOME;
         if (i)
@@ -2035,6 +2038,203 @@ static void turing(void)
     quiet();
 }
 
+static uint32_t start_of(uint32_t cell)                 /* where that place begins in the current sound */
+{
+    int32_t at = cur.v[V_START] * 32768 / 100;
+    return (uint32_t)((uint64_t)smp(cur_smp)->len * (uint32_t)(at + (32768 - at) * (int32_t)cell / 256 * cur.x[X_PRANGE] / 100) >> 15);
+}
+static int by(uint32_t a, uint32_t b, uint32_t d) { return (a > b ? a - b : b - a) <= d; }
+
+static void places(void)
+{
+    uint32_t i, k, b, tol, steps = 0, moved = 0, cells[16];
+    int ok, in = 1;
+    double last = 0;
+    fresh();
+    press(B_PLAY);
+    host_render(buf, 32768);
+    for (i = 0, ok = 1; i < NVOICE; i++)
+        ok &= !snd.v[i].on || snd.v[i].start == 0u;
+    check("PLACES is off at first: START stays", ok && !cur.x[X_PON] && !pl.on);
+    press(B_PLAY);
+
+    fresh();                                            /* a held note, forward, no notes of its own */
+    snappy();
+    cur_smp = 9;                                        /* (a long one) */
+    for (i = 0; i < SMP_N; i++)
+        cur_smp = smp(i)->len > smp(cur_smp)->len ? (uint8_t)i : cur_smp;
+    tol = smp(cur_smp)->len / 128u;
+    cur.x[X_TON] = 0;
+    cur.x[X_PON] = 1;
+    cur.x[X_PCHANGE] = 0;
+    cur.v[V_TEMPO] = 120;
+    cur.v[V_START] = 20;
+    cur.v[V_LOOP] = 30;
+    fm1_in.notes = 1u << 7;
+    host_render(buf, 1024);
+    ok = by(snd.v[snd.newest].start, start_of(0), tol);
+    for (i = 0; i < 16u; i++)
+        cells[i] = pl.cell[i];
+    press(B_PLAY);
+    for (b = 0; b < 11u * FS / CTL / 2u; b++) {         /* 5.5 s: a place every half second */
+        const voice_t *v = &snd.v[snd.newest];
+        host_render(buf, CTL);
+        in &= by(v->start, start_of(pl.cell[pl.pos]), tol) && v->on;
+        if (pl.jump) {
+            double t = (double)b * CTL / FS;
+            in &= !steps || near_(t - last, 0.5);
+            in &= by((uint32_t)v->pos, v->start, 200) && pl.pos == steps % 5u;
+            last = t;
+            steps++;
+        }
+    }
+    check("PLACES under a held note: five places round and round, one a beat, read at once", ok && in && steps == 11u);
+    for (i = 0, moved = 0; i < 5u; i++)
+        moved += !by(start_of(pl.cell[i]), start_of(pl.cell[(i + 1u) % 5u]), tol);
+    for (i = 0, k = 0; i < 16u; i++) {
+        in &= cells[i] == pl.cell[i];
+        k += pl.cell[i] == cur.phrase[i];
+    }
+    check("... CHANGE 0: the same ones all the time; not TURING's row", in && k < 4u);
+    check("... different ones, none before START", moved >= 4u && start_of(0) == (uint32_t)((uint64_t)smp(cur_smp)->len * 6553u >> 15));
+    go(PG_PLACES);
+    shot("places_play");
+    for (k = 0, i = 0; i < 125u; i++) {                 /* two seconds: four places */
+        host_render(buf, 704);
+        host_frame();
+        k += host_blits != 0u;
+    }
+    check("the page follows, a redraw a place", k >= 3u && k <= 6u);
+    k = snd.v[snd.newest].start;
+    press(B_PLAY);
+    host_render(buf, 32768);
+    ok = snd.v[snd.newest].start == k && gates() == 1u;
+    fm1_in.notes = 0;
+    host_render(buf, 4096);
+    fm1_in.notes = 1u << 9;
+    host_render(buf, 1024);
+    check("stop: the held note stays where it is; the next one begins at START", ok && !pl.on && snd.v[snd.newest].start == start_of(0));
+    quiet();
+
+    for (ok = 1, steps = 0, k = 0; k < 3u; k++) {       /* short loops, mostly crossfade: each step at its place at once */
+        fresh();
+        snappy();
+        cur.v[V_MODE] = (int16_t)k;
+        cur.v[V_LOOP] = 10;
+        cur.x[X_TON] = 0;
+        cur.x[X_PON] = 1;
+        cur.x[X_PSTEP] = 0;
+        cur.v[V_TEMPO] = 200;
+        fm1_in.notes = 1u << 7;
+        press(B_PLAY);
+        for (b = 0; b < 4u * FS / CTL; b++) {
+            const voice_t *v = &snd.v[snd.newest];
+            host_render(buf, CTL);
+            if (pl.jump && v->on) {
+                steps++;
+                ok &= by(v->start, start_of(pl.cell[pl.pos]), smp(cur_smp)->len / 100u);
+            }
+        }
+    }
+    check("in the middle of a crossfade too", ok && steps > 100u);
+    quiet();
+    {                                                   /* one low note, a long loop: a jump's edge is no click */
+        int32_t m = 0, still = 0;
+        for (k = 0; k < 2u; k++) {
+            fresh();
+            snappy();
+            cur.v[V_MODE] = MODE_PINGPONG;
+            cur.x[X_TON] = 0;
+            cur.x[X_PON] = (int16_t)k;
+            cur.x[X_PSTEP] = 0;
+            cur.x[X_PCHANGE] = 100;
+            cur.x[X_PRANGE] = 100;
+            host_midi(0x90, 24, 127);
+            press(B_PLAY);
+            for (i = 0; i < 8u; i++) {
+                host_render(buf, 32768);
+                m = max_step(buf, 32768);
+                still = !k && m > still ? m : still;
+                if (k && m > still * 2 + 100)
+                    printf("  a step of %d, %d without PLACES\n", m, still), ok = 0;
+            }
+        }
+        check("a jump makes no click", ok);
+    }
+    for (ok = 1, k = 0; k < NMODE; k++) {               /* every mode, the shortest steps, CHANGE 100: inside, no clicks */
+        int32_t m = 0;
+        fresh();
+        snappy();
+        cur.v[V_MODE] = (int16_t)k;
+        cur.x[X_TON] = 0;
+        cur.x[X_PON] = 1;
+        cur.x[X_PSTEP] = 0;
+        cur.x[X_PCHANGE] = 100;
+        cur.x[X_PRANGE] = 100;
+        cur.v[V_TEMPO] = 240;
+        cur.v[V_CUTOFF] = 60;
+        press(B_PLAY);
+        for (i = 0; i < 12u; i++) {
+            uint32_t j;
+            host_midi(0x90, 48 + (i & 3u) * 5u, 100);
+            host_render(buf, 16384);
+            for (j = 0; j < NVOICE; j++)
+                ok &= !snd.v[j].on || (snd.v[j].end <= smp(cur_smp)->len && snd.v[j].pos >= 0 && snd.v[j].pos <= (int32_t)smp(cur_smp)->len);
+            m = max_step(buf, 16384) > m ? max_step(buf, 16384) : m;            /* (limits only the gross) */
+            host_midi(0x80, 48 + (i & 3u) * 5u, 0);
+        }
+        if (m > 2600)
+            printf("  mode %u: a step of %d\n", k, m), ok = 0;
+    }
+    check("every mode, sixteenths at 240 BPM all over the recording: inside it, no clicks", ok);
+
+    fresh();                                            /* with TURING, each in its own time; the panel; SAVE */
+    go(PG_PLACES);
+    turn(EN_ALGO, 1);
+    ok = cur.x[X_PON] == 1 && cur.v[V_MODE] == MODE_FORWARD && cur.x[X_TON] == 1;
+    host_render(buf, CTL);
+    k = pl.cell[0] | (uint32_t)pl.cell[1] << 8 | (uint32_t)pl.cell[2] << 16;
+    i = tur.cell[0];
+    turn(EN_SELECT, 1);
+    host_render(buf, CTL);
+    ok &= k != (pl.cell[0] | (uint32_t)pl.cell[1] << 8 | (uint32_t)pl.cell[2] << 16) && tur.cell[0] == i && dirty;
+    turn(EN_SELECT, -1);
+    host_render(buf, CTL);
+    check("the page: ALGORITHM on, SELECT other places and back, TURING's phrase untouched", ok &&
+          k == (pl.cell[0] | (uint32_t)pl.cell[1] << 8 | (uint32_t)pl.cell[2] << 16));
+    cur.x[X_PCHANGE] = 100;
+    press(B_PLAY);
+    listen(7.0);
+    for (i = 1, ok = tns == 10u; i < tns; i++)
+        ok &= near_(tn[i].t - tn[i - 1u].t, 0.704);
+    for (i = 0; i < 16u; i++)
+        cells[i] = pl.cell[i];
+    press(B_SAVE);
+    press(B_SAVE);
+    seq.run = 0;
+    power_cycle();
+    host_render(buf, CTL);
+    for (i = 0; i < 16u; i++)
+        ok &= pl.cell[i] == cells[i];
+    check("TURING keeps its own time beside it; SAVE keeps the places", ok && cur.x[X_PON] == 1);
+
+    {                                                   /* a preset stored by 0.5: version 3, no places */
+        preset_t p;
+        fresh();
+        preset_default(&p, 0);
+        p.version = 3;
+        p.x[X_TSTEP] = 9;
+        p.x[X_DFILTER] = 40;
+        p.phrase[0] = 77;
+        for (i = X_PON; i < X_MAX; i++)
+            p.x[i] = 0;
+        store_save(6, APP_ID, &p, (uint32_t)((uint8_t *)p.place - (uint8_t *)&p));
+        preset_load(6);
+        check("a preset saved by 0.5: TURING and TIDE kept, PLACES at its defaults", cur.x[X_TSTEP] == 9 && cur.x[X_DFILTER] == 40 && cur.phrase[0] == 77 &&
+              cur.x[X_PLENGTH] == 5 && cur.x[X_PRANGE] == 50 && !cur.x[X_PON] && (cur.place[0] | cur.place[1] | cur.place[2]) && cur.version == PRESET_VERSION);
+    }
+}
+
 static void tide_test(void)
 {
     uint32_t c, i, turns[3] = {0}, t, pairs = 0;
@@ -2149,6 +2349,7 @@ int main(void)
     grain_lfo();
     resample();
     turing();
+    places();
     tide_test();
     puts(failed ? "APP TEST FAILED" : "app test passed");
     return failed ? 1 : 0;

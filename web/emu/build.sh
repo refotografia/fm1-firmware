@@ -11,6 +11,7 @@ cd "$(dirname "$0")/../.."
 [ -f build/gen/ui_fonts.h ] || { echo "emu: run ./build.sh once first (build/gen)"; exit 1; }
 command -v emcc >/dev/null 2>&1 || { echo "emu: no emcc (Emscripten: . ~/emsdk/emsdk_env.sh)"; exit 1; }
 NAME=$(sed -n 's/^#define APP_NAME "\([^"]*\)".*/\1/p' firmware/app/app.c)
+[ -n "$NAME" ] || { echo "no #define APP_NAME \"...\" in firmware/app/app.c"; exit 1; }
 VERSION=$(sed -n 's/^#define APP_VERSION "\([^"]*\)".*/\1/p' firmware/app/app.c)
 mkdir -p build/emu
 # shellcheck disable=SC2086

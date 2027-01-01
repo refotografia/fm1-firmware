@@ -102,6 +102,7 @@ static __attribute__((noinline)) void lfo_tick(void)     /* once a block: it run
 }
 
 #include "tide.c"
+#include "places.c"
 
 static int32_t lfo_to(int32_t target) { return cur.v[V_LTARGET] == target ? snd.lfo : 0; }
 
@@ -124,10 +125,9 @@ static uint32_t note_inc(uint32_t note, const smp_t *s)          /* with the pre
     return r > INC_MAX ? INC_MAX : r;
 }
 
-static void voice_region(voice_t *v)             /* the preset's start and loop, for a voice of the preset's sample */
+static __attribute__((noinline)) void region_at(voice_t *v, int32_t at)  /* the preset's loop from at, Q15 of the sample */
 {
     uint32_t len = smp(v->smp)->len, start, n, i;
-    int32_t at = cur.v[V_START] * 32768 / 100 + (lfo_to(LT_START) + tide_to(TD_PLACE)) / 2;     /* each: up to half the sample each way */
     int fading = v->fade && v->pos >= (int32_t)(v->end - v->fade) && v->pos < (int32_t)v->end;
     if (fading && v->mode == (uint8_t)cur.v[V_MODE])
         return;                                  /* in the crossfade: finish it, move after */
@@ -163,6 +163,12 @@ static void voice_region(voice_t *v)             /* the preset's start and loop,
     }
     if (v->mode != MODE_GRAIN && (fading || v->pos >= (int32_t)(v->end - v->fade)))
         v->jump = 1;                             /* out of a fade, into the middle of one, or past the end */
+}
+
+static void voice_region(voice_t *v)             /* for a voice of the preset's sample: START, and what moves it */
+{
+    /* the LFO, the TIDE: each up to half the sample each way */
+    region_at(v, pl_at(cur.v[V_START] * 32768 / 100) + (lfo_to(LT_START) + tide_to(TD_PLACE)) / 2);
 }
 
 static void voice_gate(voice_t *v) { v->gate = v->down | v->latched; }
@@ -658,6 +664,7 @@ static void app_audio(int32_t *out, uint32_t n)
         snd_keys(keys);
     if (snd.off_req | snd.stop_req | (snd.hold ^ snd.hold_was))
         snd_requests();
+    pl_tick(n);
     seq_tick(n);
     load_guard();
     lfo_tick();
@@ -672,7 +679,14 @@ static void app_audio(int32_t *out, uint32_t n)
             continue;
         any = 1;
         if (v->smp == cur_smp) {                 /* (a voice of the sample before keeps its region while it fades) */
+            if (pl.jump && v->mode != MODE_GRAIN)        /* PLACES: on from the new place (not in a crossfade) */
+                v->pos = (int32_t)v->start;
             voice_region(v);
+            if (pl.jump && v->mode != MODE_GRAIN) {
+                v->pos = (int32_t)v->start;
+                v->back = 0;
+                v->jump = 1;
+            }
             v->inc = note_inc(v->note, smp(v->smp));
         }
         voice_render(v, mix, n);
