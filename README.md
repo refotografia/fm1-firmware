@@ -11,6 +11,8 @@ An eight-voice texture and drone sampler for the **M-VAVE FM-1** pocket synthesi
 
 ![The texture, grains, TIDE and TURING pages](docs/screens.png)
 
+**Listen:** [three minutes of it on a real FM-1](https://youtu.be/kDeFTfWUv_0) (YouTube).
+
 - Short recordings (hard disks, a coffee maker, a projector, a heater, church bells) as pitched, looping sounds; HOLD keeps notes for layers of drone
 - GRAIN mode: each voice a cloud of short pieces, frozen or moving through the sound at its own speed
 - Resampling: records what it plays as a new sound (in RAM, lost at power-off)
