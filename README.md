@@ -3,9 +3,9 @@
 An eight-voice texture and drone sampler for the **M-VAVE FM-1** pocket synthesizer: custom firmware, `fft` for short.
 
 > **Version 0.2 runs on a real FM-1**: one unit so far, a newer one (UCUN flash), installed over USB from the official
-> V15 on 2026-12-31. The audio load with all voices, saving and MIDI are still to be checked on it. 0.3, with its
-> own package identity, runs there too. So does 0.5 (it plays by itself: TURING, TIDE). 0.6 (PLACES) has not
-> been reported from a unit yet. The FM-1 has no
+> V15 on 2026-12-31. Saving works; the audio load with all voices and MIDI are still to be checked on it. 0.3, with its
+> own package identity, runs there too. So does 0.5 (it plays by itself: TURING, TIDE). 0.6 too, with
+> PLACES; 0.7 (SOURCE) has not been reported from a unit yet. The FM-1 has no
 > recovery button: read [Safety](#safety) before you install anything.
 
 ![The texture, grains, TIDE and TURING pages](docs/screens.png)
@@ -15,6 +15,7 @@ An eight-voice texture and drone sampler for the **M-VAVE FM-1** pocket synthesi
 - Resampling: records what it plays as a new sound (in RAM, lost at power-off)
 - Filter, envelope, an LFO that also reaches the grains, stereo chorus, scales
 - Plays by itself: TURING, a phrase that slowly becomes another, each note as long as the preset's envelope; PLACES, the same for where in the recording it reads; TIDE, three movements of minutes for the filter, the place in the recording and the grains
+- SOURCE: your own 16 steps as TURING's seed, drifting away and pulled back by GRAVITY
 - A 16-step sequencer with chords and ties, 32 presets (20 to start from), MIDI in over USB and TRS
 
 How it plays, control by control: [docs/SPEC.md](docs/SPEC.md).

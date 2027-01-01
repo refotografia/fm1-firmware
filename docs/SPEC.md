@@ -18,12 +18,12 @@ The recordings are the author's own WAV files. The FM-1 has no audio input: fft 
 | HOME | Texture page; from any page. Pressed again in GRAIN mode: the GRAINS page, and back |
 | FX, ENV, EDIT, SCL, GLO | Their pages; pressed again: back to HOME |
 | LFO | The LFO page; again: TIDE; again: back to HOME |
-| SEQ | The TURING page; again: PLACES; again: SEQUENCE; again: back to HOME |
+| SEQ | The TURING page; again: PLACES; again: SEQUENCE; again: SOURCE; again: back to HOME |
 | PLAY | Start / stop, on any page: TURING when it is on, else the sequence; PLACES, when it is on, with either |
 | REC | On the SEQUENCE page: step entry on / off. On any other: the RESAMPLE page; again there: records what plays |
 | SAVE | Once: asks which slot (PRESETS chooses, the current one is offered); again: stores the preset and settings. Any page button cancels |
 | SELECT | Choose the sound: the built-in ones, then the resampled ones by number; on the SEQUENCE page: move the step cursor; on TURING and PLACES: another phrase, other places (back: the ones before) |
-| ALGORITHM | Loop mode: FORWARD, PING-PONG, ONE SHOT, GRAIN; on the SEQUENCE page: step type NOTE, TIE, REST; on TURING and PLACES: on / off |
+| ALGORITHM | Loop mode: FORWARD, PING-PONG, ONE SHOT, GRAIN; on the SEQUENCE page: step type NOTE, TIE, REST; on TURING, PLACES and SOURCE: on / off (SOURCE: TURING) |
 | PRESETS | Load preset 1..32 |
 | KNOB 1..4 | The four values of the current page |
 | MASTER | Output level |
@@ -40,9 +40,10 @@ The recordings are the author's own WAV files. The FM-1 has no audio input: fft 
 | EDIT | Tune, semitones | Fine tune | Filter resonance | Preset level |
 | SCL | Scale: chromatic, major, minor, pentatonic, whole tone | Root | - | - |
 | GLO | MIDI channel: all, 1..16 | Palette | LEDs: off, on, dim, active | - |
-| TURING | Step, 25..400 % of the envelope | Change, 0..100 % | Length, 1..16 | Span, 1..4 octaves |
+| TURING | Step, 25..400 % of the envelope, or TEMPO | Change, 0..100 % | Length, 1..16 | Span, 1..4 octaves |
 | PLACES | Step, 1/16..4 bars | Change, 0..100 % | Length, 1..16 | Range, 0..100 % |
 | SEQUENCE | Tempo | Gate | Swing | Length, 1..16 steps |
+| SOURCE | Source: off, steps | Keep: free, rhythm, pitch | Gravity, 0..100 % | Chance, 0..100 % |
 
 ## LEDs
 
@@ -78,6 +79,10 @@ a step is in seconds and the note that plays (stopped: the scale). On top ON or 
 
 ### PLACES
 The waveform, as far as RANGE reaches bright, a mark under it for each place and a line through the one being read. ON or OFF.
+
+### SOURCE
+The bars of TURING, the written steps in the theme's colour, the changed ones bright with a line where the written note was;
+how many are changed, AS WRITTEN, or WRITE A SEQUENCE when there is none.
 
 ### SEQUENCE
 TURING IS ON in the corner while PLAY plays that instead. Two rows of 8 step cells: empty, note, tie; the cursor framed, the playing step lit. Under them the notes of the
@@ -140,12 +145,20 @@ The name fm1-firmware-thing on two lines and the version, all in the large font,
   below 100 % the notes overlap, above there is silence between them. 60 ms a step at least. ENV changes it at once.
 - Its notes: the preset's scale and root (pentatonic while the scale is CHROM), SPAN octaves around C4, moved by OCT.
 - PLAY starts at the phrase's first note; SELECT on the page or another preset starts anew. SAVE keeps the phrase as it has become.
+- STEP TEMPO, past 400 %: the steps are the sequence's sixteenths, with its TEMPO, GATE and SWING.
+- CHANCE (SOURCE page): how likely a step sounds at all, 100 % in every preset.
+- SOURCE STEPS: the phrase is the written sequence, chords, ties and rests too. Turning it on turns TURING on and takes the
+  sequence's LENGTH and clock, so it begins exactly as written; turning it off puts those three back. CHANGE then makes a step
+  something else, and KEEP says what: RHYTHM only its notes (a chord moves as a whole), PITCH only whether it sounds, FREE both.
+  New notes are others of the written ones, over SPAN octaves, whatever the scale. GRAVITY is the chance, each time a step
+  comes, that it goes back to what was written. The sequence itself never changes; PLAY begins with it again. OCT moves it all.
+  With no note written within LENGTH TURING plays its own phrase.
 - PLACES: TURING's twin for the recording, off until ALGORITHM turns it on. While PLAY runs a row of LENGTH places goes
   round, a step each STEP of the TEMPO (no swing), CHANGE as above. A place lies between START and the recording's end, RANGE
   how much of that they reach. It moves every sounding voice, whoever plays it: in GRAIN mode with the next grains, in the
   other modes at once (at RANGE 0 each step begins again at START). LFO and TIDE add to it. After stop the place stays while
   anything sounds. SELECT and SAVE as for TURING.
-- TURING is on in every preset without a pattern, off in those with one. Writing a step turns it off.
+- TURING is on in every preset without a pattern, off in those with one. Writing a step turns it off, unless SOURCE is STEPS.
 - One pattern per preset: 1..16 steps (sixteenths), each NOTE with up to 4 notes, TIE or REST. TIE keeps the step before
   sounding, for long drones.
 - Tempo 30..240 BPM, gate 5..100 %, swing 50..75 %. The clock counts samples in the audio ISR.
@@ -173,7 +186,8 @@ The name fm1-firmware-thing on two lines and the version, all in the large font,
 
 ## Open questions
 
-- The real audio load of 8 filtered voices: only a unit can show it.
+- The real audio load of 8 voices: P18 (GRAIN, DENSITY 4) showed 9 % with one voice (0.5) and 17 % with three (0.6, PLACES
+  on), so about 40 % is expected.
 
 ## Out of scope for v1
 
@@ -189,6 +203,6 @@ samples in one preset.
 4. Done: chorus and LFO; scales.
 5. Done: the sequencer.
 6. Done: the GRAIN mode; resampling.
-7. Done: TURING and TIDE (0.5), PLACES (0.6). Next: the written sequence as TURING's source.
+7. Done: TURING and TIDE (0.5), PLACES (0.6), SOURCE (0.7).
 8. First install done (0.2, 2026-12-31, a unit with UCUN flash, recovery hardware proven first): starts, sounds good,
-   the screens work. To do: load measurements, saving and MIDI on the unit, polish.
+   the screens work. Saving works. To do: the load with 8 voices, MIDI on the unit, polish.

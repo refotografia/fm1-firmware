@@ -10,7 +10,7 @@
 #endif
 #define APP_SHORT "fft"          /* where the whole name does not fit */
 #ifndef APP_VERSION
-#define APP_VERSION "v0.6"       /* build.py --release X.Y; the package identity follows it */
+#define APP_VERSION "v0.7"       /* build.py --release X.Y; the package identity follows it */
 #endif
 #define APP_ID 0x3876C6BFu       /* this app's records in the store (store.c): every app its own */
 
@@ -40,9 +40,30 @@ static void page_go(uint32_t page)
     }
 }
 
+/* SOURCE turned on: the sequence as written, at once: TURING on, its LENGTH and clock the sequence's; off: all as before */
+static struct { uint8_t on; int16_t ton, step, length; } src_was;
+static void source_set(void)
+{
+    if (cur.x[X_TSRC]) {
+        src_was.on = 1;
+        src_was.ton = cur.x[X_TON];
+        src_was.step = cur.x[X_TSTEP];
+        src_was.length = cur.x[X_TLENGTH];
+        cur.x[X_TLENGTH] = cur.v[V_LENGTH];
+        cur.x[X_TSTEP] = STEP_TEMPO;
+        cur.x[X_TON] = 1;
+    } else if (src_was.on) {
+        src_was.on = 0;
+        cur.x[X_TLENGTH] = src_was.length;
+        cur.x[X_TSTEP] = src_was.step;
+        cur.x[X_TON] = src_was.ton;
+    }
+}
+
 static void preset_go(uint32_t i)                /* another preset: the notes of the one before fade */
 {
     preset_load(i);
+    src_was.on = 0;
     snd.off_req = 1;
     rec_reset();
     if (rec.cursor >= cur.v[V_LENGTH])
@@ -68,7 +89,7 @@ static void app_buttons(uint32_t pressed)
         if (pressed & panel_mask(PAGE[p].btn))
             page_go(ui.page == PG_SAVE && p == PG_HOME ? ui.back
                     : p == PG_HOME && ui.page == p && cur.v[V_MODE] == MODE_GRAIN ? PG_GRAIN     /* HOME again: the grains */
-                    : p == PG_SEQ ? (ui.page == PG_TURING ? PG_PLACES : ui.page == PG_PLACES ? PG_SEQ : ui.page == PG_SEQ ? PG_HOME : PG_TURING)
+                    : p == PG_SEQ ? (ui.page == PG_TURING ? PG_PLACES : ui.page == PG_PLACES ? PG_SEQ : ui.page == PG_SEQ ? PG_SOURCE : ui.page == PG_SOURCE ? PG_HOME : PG_TURING)
                     : p == PG_LFO && ui.page == PG_LFO ? PG_TIDE
                     : ui.page == p || (p == PG_LFO && ui.page == PG_TIDE) ? PG_HOME : p);
     if (pressed & panel_mask(B_ARP))
@@ -127,8 +148,8 @@ static void app_knobs(void)
     s = panel_enc(EN_ALGO);
     if (s && ui.page == PG_SEQ)
         step_type(rec.cursor, (uint32_t)wrap(cur.step[rec.cursor].type + s, NSTEP));
-    else if (s && (ui.page == PG_TURING || ui.page == PG_PLACES)) {
-        cur.x[ui.page == PG_TURING ? X_TON : X_PON] = s > 0;
+    else if (s && (ui.page == PG_TURING || ui.page == PG_PLACES || ui.page == PG_SOURCE)) {
+        cur.x[ui.page == PG_PLACES ? X_PON : X_TON] = s > 0;
         dirty = 1;
     } else if (s && ui.page != PG_SAVE) {
         cur.v[V_MODE] = (int16_t)wrap(cur.v[V_MODE] + s, NMODE);
@@ -150,6 +171,8 @@ static void app_knobs(void)
             palette_set((uint32_t)*v);
             app_redraw = 1;
         }
+        if (v == &cur.x[X_TSRC])
+            source_set();
         if (rec.cursor >= cur.v[V_LENGTH])
             rec.cursor = (uint8_t)(cur.v[V_LENGTH] - 1);
     }

@@ -16,7 +16,8 @@ enum { V_START, V_LOOP, V_CUTOFF, V_CHORUS, V_CRATE, V_CDEPTH, V_WIDTH, V_ATT, V
        V_LSHAPE, V_LTARGET, V_TUNE, V_FINE, V_RESO, V_LEVEL, V_SCALE, V_ROOT, V_TEMPO, V_GATE, V_SWING, V_LENGTH,
        V_MODE, V_GSIZE, V_GSPREAD, V_GDENS, V_GSCAN, NV };
 enum { X_TON, X_TSTEP, X_TCHANGE, X_TLENGTH, X_TSPAN, X_TSEED, X_DSPEED, X_DFILTER, X_DPLACE, X_DGRAIN,
-       X_PON, X_PSTEP, X_PCHANGE, X_PLENGTH, X_PRANGE, X_PSEED, NX };      /* T: TURING, D: TIDE, P: PLACES */
+       X_PON, X_PSTEP, X_PCHANGE, X_PLENGTH, X_PRANGE, X_PSEED,
+       X_TSRC, X_TKEEP, X_TGRAV, X_TCHANCE, NX };      /* T: TURING, D: TIDE, P: PLACES */
 enum { G_CHANNEL, G_PALETTE, G_LEDS, NG };
 enum { MODE_FORWARD, MODE_PINGPONG, MODE_ONESHOT, MODE_GRAIN, NMODE };
 enum { LEDS_OFF, LEDS_ON, LEDS_DIM, LEDS_ACTIVE, NLEDS };      /* the glow under the lit ones: ON, darker, none */
@@ -51,9 +52,13 @@ static const param_t PARAM[NV] = {
     [V_GDENS] = {"DENSITY", 0, 32, 28, F_DENS, 0},   [V_GSCAN] = {"SCAN", -100, 100, 10, F_SPCT, 0},
 };
 static const char *const L_BEAT[] = {"1/16", "1/8", "1/8.", "1/4", "1/4.", "1/2", "1/2.", "1 BAR", "2 BARS", "4 BARS"};
+static const char *const L_SOURCE[] = {"OFF", "STEPS"};
+static const char *const L_KEEP[] = {"FREE", "RHYTHM", "PITCH"};
+enum { KEEP_FREE, KEEP_RHYTHM, KEEP_PITCH };
+#define STEP_TEMPO 33                            /* X_TSTEP past 400 %: the sequence's clock */
 static const uint8_t PL_STEP[] = {1, 2, 3, 4, 6, 8, 12, 16, 32, 64};       /* ... in sixteenths */
 static const param_t XPARAM[NX] = {
-    [X_TON] = {"TURING", 0, 1, 0, F_INT, 0},         [X_TSTEP] = {"STEP", 0, 32, 16, F_XPCT, 0},
+    [X_TON] = {"TURING", 0, 1, 0, F_INT, 0},         [X_TSTEP] = {"STEP", 0, STEP_TEMPO, 16, F_XPCT, 0},
     [X_TCHANGE] = {"CHANGE", 0, 100, 10, F_PCT, 0},  [X_TLENGTH] = {"LENGTH", 1, PHRASE, 8, F_INT, 0},
     [X_TSPAN] = {"SPAN", 1, 4, 2, F_INT, 0},         [X_TSEED] = {"PHRASE", 0, 9999, 0, F_INT, 0},
     [X_DSPEED] = {"SPEED", 0, 56, 29, F_TURN, 0},    [X_DFILTER] = {"FILTER", 0, 100, 0, F_PCT, 0},
@@ -61,6 +66,8 @@ static const param_t XPARAM[NX] = {
     [X_PON] = {"PLACES", 0, 1, 0, F_INT, 0},         [X_PSTEP] = {"STEP", 0, 9, 3, F_LIST, L_BEAT},
     [X_PCHANGE] = {"CHANGE", 0, 100, 10, F_PCT, 0},  [X_PLENGTH] = {"LENGTH", 1, PHRASE, 5, F_INT, 0},
     [X_PRANGE] = {"RANGE", 0, 100, 50, F_PCT, 0},    [X_PSEED] = {"PLACES", 0, 9999, 0, F_INT, 0},
+    [X_TSRC] = {"SOURCE", 0, 1, 0, F_LIST, L_SOURCE}, [X_TKEEP] = {"KEEP", 0, 2, 0, F_LIST, L_KEEP},
+    [X_TGRAV] = {"GRAVITY", 0, 100, 0, F_PCT, 0},    [X_TCHANCE] = {"CHANCE", 0, 100, 100, F_PCT, 0},
 };
 static const param_t GLOBAL[NG] = {
     [G_CHANNEL] = {"MIDI CH", 0, 16, 0, F_CHAN, 0},
@@ -138,7 +145,7 @@ static int32_t scale_note(int32_t note)
     return n;
 }
 
-#define PRESET_VERSION 4u                        /* 2: the GRAIN parameters; 3: x and the phrase; 4: PLACES */
+#define PRESET_VERSION 5u                        /* 2: the GRAIN parameters; 3: x and the phrase; 4: PLACES; 5: SOURCE */
 #include "factory.c"
 
 static int pattern_empty(const preset_t *p)
@@ -186,6 +193,13 @@ static void preset_x(preset_t *p, uint32_t slot)         /* what version 3 added
     phrase_make(p, slot + 1u);
 }
 
+static void preset_source(preset_t *p)                   /* what version 5 added: off, every step played */
+{
+    uint32_t i;
+    for (i = X_TSRC; i <= X_TCHANCE; i++)
+        p->x[i] = XPARAM[i].def;
+}
+
 static void preset_default(preset_t *p, uint32_t slot)
 {
     uint32_t i;
@@ -198,6 +212,7 @@ static void preset_default(preset_t *p, uint32_t slot)
         factory_load(p, slot);
     preset_x(p, slot);
     preset_places(p, slot);
+    preset_source(p);
 }
 
 static void preset_check(preset_t *p, uint32_t slot)     /* never trust what was stored */
@@ -220,6 +235,8 @@ static void preset_check(preset_t *p, uint32_t slot)     /* never trust what was
         preset_x(p, slot);
     if (was < 4u)
         preset_places(p, slot);
+    if (was < 5u)
+        preset_source(p);
     for (i = 0; i < NX; i++)
         p->x[i] = (int16_t)clampi(p->x[i], XPARAM[i].lo, XPARAM[i].hi);
     p->version = PRESET_VERSION;
@@ -310,7 +327,11 @@ static void param_text(char *b, const param_t *p, int32_t v)     /* b: 12 bytes 
         b[0] = '0';
         fmt_fix(exp8(25, (uint32_t)v) < 100u ? b + 1 : b, (int32_t)exp8(25, (uint32_t)v), 2);
         return;
-    case F_XPCT:                                 /* 25 .. 400 % */
+    case F_XPCT:                                 /* 25 .. 400 %, TEMPO */
+        if (v >= STEP_TEMPO) {
+            str_cpy(b, "TEMPO", 12);
+            return;
+        }
         fmt_int(b, (int32_t)exp8(25, (uint32_t)v));
         add(b, "%", 12);
         return;

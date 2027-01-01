@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Guilherme Maranhão */
 /* The screens (main loop). Four strips, each drawn only when its signature changes: the header (preset, sample, HOLD
  * PLAY REC), the middle (what the page shapes), the play position under the waveform, the four knobs. */
-enum { PG_HOME, PG_FX, PG_ENV, PG_LFO, PG_EDIT, PG_SCL, PG_GLO, PG_SEQ, PG_SAVE, PG_GRAIN, PG_RSMP, PG_TURING, PG_TIDE, PG_PLACES, NPAGE };
+enum { PG_HOME, PG_FX, PG_ENV, PG_LFO, PG_EDIT, PG_SCL, PG_GLO, PG_SEQ, PG_SAVE, PG_GRAIN, PG_RSMP, PG_TURING, PG_TIDE, PG_PLACES, PG_SOURCE, NPAGE };
 #define NONE 255u
 #define X 64u                                    /* in PAGE: X + X_* (data.c) */
 #define SPLASH_MS 1000u
@@ -25,7 +25,8 @@ static const struct { const char *name; uint8_t btn, v[4]; } PAGE[NPAGE] = {   /
     [PG_SEQ] = {"SEQUENCE", B_SEQ, {V_TEMPO, V_GATE, V_SWING, V_LENGTH}},
     [PG_GRAIN] = {"GRAINS", B_HOME, {V_GSIZE, V_GSPREAD, V_GDENS, V_GSCAN}},     /* HOME again, in GRAIN mode */
     [PG_RSMP] = {"RESAMPLE", B_REC, {0, NONE, NONE, NONE}},      /* KNOB 1: resample.c RS_LEN */
-    [PG_TURING] = {"TURING", B_SEQ, {X + X_TSTEP, X + X_TCHANGE, X + X_TLENGTH, X + X_TSPAN}},   /* SEQ: first this, PLACES, SEQUENCE */
+    [PG_TURING] = {"TURING", B_SEQ, {X + X_TSTEP, X + X_TCHANGE, X + X_TLENGTH, X + X_TSPAN}},   /* SEQ: first this, PLACES, SEQUENCE, SOURCE */
+    [PG_SOURCE] = {"SOURCE", B_SEQ, {X + X_TSRC, X + X_TKEEP, X + X_TGRAV, X + X_TCHANCE}},
     [PG_PLACES] = {"PLACES", B_SEQ, {X + X_PSTEP, X + X_PCHANGE, X + X_PLENGTH, X + X_PRANGE}},
     [PG_TIDE] = {"TIDE", B_LFO, {X + X_DSPEED, X + X_DFILTER, X + X_DPLACE, X + X_DGRAIN}},      /* LFO again */
     [PG_SAVE] = {"SAVE", B_SAVE, {NONE, NONE, NONE, NONE}},
@@ -200,28 +201,76 @@ static void draw_steps(void)
     cv_text(6, 97, &AF_M, b, T_TEXT);
 }
 
-/* the phrase: each place's height, those beyond LENGTH dim; the step's real length, the note that plays, the scale */
-static void draw_turing(void)
+/* the phrase: each place's height, those beyond LENGTH dim; with SOURCE a changed step brighter than the written ones, a
+ * written one that it hides as a line. Returns how many are changed */
+static uint32_t draw_row(void)
+{
+    uint8_t pool[STEPS * CHORD];
+    uint32_t i, src = src_pool(pool), len = (uint32_t)cur.x[X_TLENGTH], changed = 0;
+    int32_t lo = 127, hi = 0;
+    for (i = 0; i < src; i++) {
+        lo = pool[i] < lo ? pool[i] : lo;
+        hi = pool[i] > hi ? pool[i] : hi;
+    }
+    hi += 12 * (cur.x[X_TSPAN] - 1);
+    for (i = 0; i < PHRASE; i++) {
+        int32_t x = 5 + (int32_t)i * 29 / 2, h = 6 + tur.cell[i] * 56 / 255, play = ui.row == i + 1u;
+        uint32_t alt = src && i < len && (tur.changed >> i & 1u);
+        step_t s;
+        if (src && i < len) {
+            tur_get(i, &s);
+            h = s.type == ST_NOTE ? 6 + clampi((s.note[0] - 12 * snd.oct - lo) * 56 / (hi - lo + 1), 0, 56) : s.type == ST_TIE ? 3 : 1;
+            changed += alt;
+        }
+        cv_rrect(x, 88 - h, 12, h, h > 5 ? 3 : 0, i >= len ? T_RAISE : play ? T_ACCENT : alt ? T_TEXT : T_SEL, T_BG);
+        if (alt && cur.step[i].type == ST_NOTE)
+            cv_rect(x, 82 - clampi((cur.step[i].note[0] - lo) * 56 / (hi - lo + 1), 0, 56), 12, 2, T_SEL);
+    }
+    return changed;
+}
+
+static void draw_turing(void)                    /* the step's real length, the note that plays, the scale */
 {
     char b[24] = "", t[12];
-    uint32_t i, gate, play = ui.row;
-    for (i = 0; i < PHRASE; i++) {
-        int32_t h = 6 + tur.cell[i] * 56 / 255;
-        cv_rrect(5 + (int32_t)i * 29 / 2, 88 - h, 12, h, 3, i >= (uint32_t)cur.x[X_TLENGTH] ? T_RAISE : play == i + 1u ? T_ACCENT : T_SEL, T_BG);
-    }
+    uint32_t gate;
+    step_t s;
+    (void)draw_row();
     fmt_time(t, tur_ms(&gate));
     add(b, "EVERY ", sizeof b);
     add(b, t, sizeof b);
     cv_text(6, 97, &AF_M, b, T_TEXT);
     b[0] = 0;
-    if (play)
-        note_text(b, tur_note(tur.cell[(play - 1u) & (PHRASE - 1u)]));
-    else {
+    if (ui.row) {
+        tur_get((ui.row - 1u) & (PHRASE - 1u), &s);
+        if (s.type == ST_NOTE)
+            note_text(b, s.note[0]);
+    } else {
         add(b, L_NOTE[cur.v[V_ROOT]], sizeof b);
         add(b, " ", sizeof b);
         add(b, L_SCALE[tur_scale()], sizeof b);
     }
-    cv_text_r(234, 97, &AF_M, b, play ? T_ACCENT : T_MID, T_BG);
+    cv_text_r(234, 97, &AF_M, b, ui.row ? T_ACCENT : T_MID, T_BG);
+}
+
+static void draw_source(void)
+{
+    char b[24] = "", t[12];
+    uint8_t pool[STEPS * CHORD];
+    uint32_t n = draw_row();
+    if (!cur.x[X_TSRC])
+        add(b, "TURING'S OWN PHRASE", sizeof b);
+    else if (!src_pool(pool))
+        add(b, "WRITE A SEQUENCE", sizeof b);
+    else if (!n)
+        add(b, "AS WRITTEN", sizeof b);
+    else {
+        fmt_int(b, (int32_t)n);
+        add(b, " OF ", sizeof b);
+        fmt_int(t, cur.x[X_TLENGTH]);
+        add(b, t, sizeof b);
+        add(b, " CHANGED", sizeof b);
+    }
+    cv_text(6, 97, &AF_M, b, cur.x[X_TSRC] && !src_pool(pool) ? T_REC : T_TEXT);
 }
 
 static void row_read(uint32_t page)              /* eight times a second: a redraw takes longer than the shortest steps */
@@ -229,7 +278,7 @@ static void row_read(uint32_t page)              /* eight times a second: a redr
     if (ui.row && seq.run && fm1_ms - ui.row_ms < 125u)
         return;
     ui.row_ms = fm1_ms;
-    ui.row = page == PG_TURING ? (seq.run && cur.x[X_TON] ? tur.pos + 1u : 0u) : seq.run && cur.x[X_PON] ? pl.pos + 1u : 0u;
+    ui.row = page != PG_PLACES ? (seq.run && cur.x[X_TON] ? tur.pos + 1u : 0u) : seq.run && cur.x[X_PON] ? pl.pos + 1u : 0u;
 }
 
 /* the recording, as far as RANGE reaches bright; a mark for each place, the one being read in the accent */
@@ -370,6 +419,10 @@ static void draw_mid(void)
         cv_text_r(234, 0, &AF_S, cur.x[X_TON] ? "ON" : "OFF", cur.x[X_TON] ? T_ACCENT : T_REC, T_BG);
         draw_turing();
         break;
+    case PG_SOURCE:
+        cv_text_r(234, 0, &AF_S, cur.x[X_TON] ? "TURING IS ON" : "TURING IS OFF", cur.x[X_TON] ? T_MID : T_REC, T_BG);
+        draw_source();
+        break;
     case PG_PLACES:
         cv_text_r(234, 0, &AF_S, cur.x[X_PON] ? "ON" : "OFF", cur.x[X_PON] ? T_ACCENT : T_REC, T_BG);
         draw_places();
@@ -480,10 +533,11 @@ static void ui_draw(void)
         tide_read();
         s[1] = sig_add(s[1], ui.tide);
     }
-    if (ui.page == PG_TURING || ui.page == PG_PLACES) {
+    if (ui.page == PG_TURING || ui.page == PG_PLACES || ui.page == PG_SOURCE) {
         row_read(ui.page);
         for (i = 0; i < PHRASE; i++)
-            s[1] = sig_add(s[1], ui.page == PG_TURING ? tur.cell[i] : pl.cell[i]);
+            s[1] = sig_add(s[1], ui.page == PG_PLACES ? pl.cell[i] : (uint32_t)tur.cell[i] | (uint32_t)tur.alt[i] << 8);
+        s[1] = sig_add(s[1], tur.changed | (uint32_t)tur.hit << 16);
         s[1] = sig_add(s[1], ui.row | (uint32_t)(snd.oct + 3) << 8);
     }
     if (ui.page == PG_RSMP)
