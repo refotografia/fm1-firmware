@@ -3,15 +3,19 @@
 An eight-voice texture and drone sampler for the **M-VAVE FM-1** pocket synthesizer: custom firmware, `fft` for short.
 
 > **Version 0.2 runs on a real FM-1**: one unit so far, a newer one (UCUN flash), installed over USB from the official
-> V15 on 2026-12-31. The audio load with all voices, saving and MIDI are still to be checked on it. The FM-1 has no
+> V15 on 2026-12-31. Saving works; the audio load with all voices and MIDI are still to be checked on it. 0.3, with its
+> own package identity, runs there too. So does 0.5 (it plays by itself: TURING, TIDE). 0.6 too, with
+> PLACES, and 0.7, with SOURCE. The FM-1 has no
 > recovery button: read [Safety](#safety) before you install anything.
 
-![The texture, grains, LFO and sequencer pages](docs/screens.png)
+![The texture, grains, TIDE and TURING pages](docs/screens.png)
 
 - Short recordings (hard disks, a coffee maker, a projector, a heater, church bells) as pitched, looping sounds; HOLD keeps notes for layers of drone
 - GRAIN mode: each voice a cloud of short pieces, frozen or moving through the sound at its own speed
 - Resampling: records what it plays as a new sound (in RAM, lost at power-off)
 - Filter, envelope, an LFO that also reaches the grains, stereo chorus, scales
+- Plays by itself: TURING, a phrase that slowly becomes another, each note as long as the preset's envelope; PLACES, the same for where in the recording it reads; TIDE, three movements of minutes for the filter, the place in the recording and the grains
+- SOURCE: your own 16 steps as TURING's seed, drifting away and pulled back by GRAVITY
 - A 16-step sequencer with chords and ties, 32 presets (20 to start from), MIDI in over USB and TRS
 
 How it plays, control by control: [docs/SPEC.md](docs/SPEC.md).
@@ -52,7 +56,7 @@ recover. So the working order is always **host tests → browser emulator → ca
 - The platform keeps the ways back: the boot guard sends the unit to the chip's boot mode (`WL80UBOOT`) after two
   failed boots; OCT− and OCT+ held 5 s does the same on purpose; the update entry accepts a new package over USB
   while the firmware runs. Do not remove or bypass them, and do not change `firmware/loader/`, the boot guard, the
-  package identity (`FM-1_900`) or the update path.
+  package identity (`FM-1_43383` + version) or the update path.
 - This firmware has run on one FM-1 only. Have the recovery hardware at hand for an install:
   [FM-1-transporter](https://github.com/kurogedelic/FM-1-transporter) (a Seeed XIAO RP2040 on the FM-1's USB lines,
   which reads and writes the flash from the boot mode). Back up the flash first.

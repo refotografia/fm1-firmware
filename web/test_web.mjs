@@ -13,7 +13,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { logicalImage, productOf } from "./fm1pkg.js";
-import { Updater, pack7, unpack7 } from "./fm1ota.js";
+import { Updater, installProgress, pack7, unpack7 } from "./fm1ota.js";
 
 let failed = 0;
 const ok = (cond, what) => { console.log(`${what.padEnd(64)} ${cond ? "ok" : "FAIL"}`); if (!cond) failed++; };
@@ -33,7 +33,7 @@ async function packages() {
   const logical = py(`import sys; raw = open(sys.argv[1], "rb").read()
 sys.stdout.buffer.write(b"".join(raw[i * 48:i * 48 + 47] for i in range(20)) + raw[960:])`, pkg);
   ok(eq(logicalImage(raw), logical), "fm1pkg.js logicalImage");
-  ok(/^FM-1_9\d\d$/.test(productOf(raw)), "fm1pkg.js productOf");
+  ok(/^FM-1_43383\d{4}$/.test(productOf(raw)), "fm1pkg.js productOf");
 }
 
 /* ------------------------------------------------- update protocol (fm1ota.js) --- */
@@ -80,7 +80,7 @@ class FakeFM1 {
       this.served++;
       if (this.served >= this.unplugAfter) { this.input.state = this.output.state = "disconnected"; return; }
       if (addr === 0xE0000000) setTimeout(() => this.boot("ota-FM-1_900", "Felucca Update"), 300);
-      else if (addr === 0xF0000000) setTimeout(() => this.boot("FM-1_900", "Felucca"), 300);
+      else if (addr === 0xF0000000) setTimeout(() => this.boot("FM-1_433830300", "Felucca"), 300);
       else this.next();
     }
   }
@@ -101,9 +101,23 @@ async function updater() {
   const image = Uint8Array.from({ length: 0x2000 }, (_, i) => (i * 7) & 0xFF);
   const dev = new FakeFM1(image);
   const steps = [];
-  const got = await new Updater(dev.access).install(image, "FM-1_900", (k) => steps.push(k));
-  ok(got === "FM-1_900" && dev.bad === 0 && steps.includes("write") && steps.at(-1) === "done",
+  const got = await new Updater(dev.access).install(image, "FM-1_433830300", (k) => steps.push(k));
+  ok(got === "FM-1_433830300" && dev.bad === 0 && steps.includes("write") && steps.at(-1) === "done",
     `fm1ota.js: install: running firmware -> loader -> new firmware (${dev.served} reads)`);
+
+  {                                              // the bar: two passes of our loader, one of the official, a resume
+    const size = 594432, run = (passes, from) => {
+      const p = installProgress(size, passes), out = [p("start"), p("verify", 18, 0), p("loader")];
+      for (let k = 0, n = 0; k < passes; k++) for (let a = k ? 0 : from; a < size; a += 512) out.push(p("write", ++n, a));
+      return [...out, p("reboot"), p("done")];
+    };
+    for (const [passes, from] of [[2, 0], [1, 0], [2, 300032]]) {
+      const o = run(passes, from), w = o.filter((x) => x.stage === "write"), c = o.filter((x) => x.stage === "check");
+      ok(o.every((x, i) => !i || x.pct >= o[i - 1].pct) && o.at(-1).pct === 100 && w.at(-1).pct > 98 && w.at(-1).pct <= 99 &&
+         (passes === 2 ? c.length > 500 && w[0].pct < 52 && c.at(-1).pct < 51 : !c.length && w[0].pct < 3),
+        `installer: the bar only rises, and fills with the last block (${passes} pass${passes > 1 ? "es" : ""}${from ? ", resumed" : ""})`);
+    }
+  }
 
   const dev2 = new FakeFM1(image, { unplugAfter: 3 });
   dev2.boot("ota-FM-1_900", "Felucca Update");
@@ -112,9 +126,9 @@ async function updater() {
   ok(done === false && Date.now() - t0 < 6000, "fm1ota.js: unplugged during the write -> stops at once");
 
   const dev3 = new FakeFM1(image, { unplugAfter: 2 });
-  const e = await new Updater(dev3.access).install(image, "FM-1_900").then(() => null, (x) => x);
+  const e = await new Updater(dev3.access).install(image, "FM-1_433830300").then(() => null, (x) => x);
   ok(e && e.code === "lost", "fm1ota.js: unplugged in step 1 -> error code 'lost'");
-  const e2 = await new Updater({ inputs: new Map(), outputs: new Map() }).install(image, "FM-1_900").then(() => null, (x) => x);
+  const e2 = await new Updater({ inputs: new Map(), outputs: new Map() }).install(image, "FM-1_433830300").then(() => null, (x) => x);
   ok(e2 && e2.code === "notfound", "fm1ota.js: no device -> error code 'notfound'");
 }
 

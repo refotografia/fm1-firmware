@@ -2,8 +2,9 @@
  * Copyright (C) 2026 Guilherme Maranhão */
 /* The screens (main loop). Four strips, each drawn only when its signature changes: the header (preset, sample, HOLD
  * PLAY REC), the middle (what the page shapes), the play position under the waveform, the four knobs. */
-enum { PG_HOME, PG_FX, PG_ENV, PG_LFO, PG_EDIT, PG_SCL, PG_GLO, PG_SEQ, PG_SAVE, PG_GRAIN, PG_RSMP, NPAGE };
+enum { PG_HOME, PG_FX, PG_ENV, PG_LFO, PG_EDIT, PG_SCL, PG_GLO, PG_SEQ, PG_SAVE, PG_GRAIN, PG_RSMP, PG_TURING, PG_TIDE, PG_PLACES, PG_SOURCE, NPAGE };
 #define NONE 255u
+#define X 64u                                    /* in PAGE: X + X_* (data.c) */
 #define SPLASH_MS 1000u
 #define HEAD_H 26u
 #define MID_Y 28u
@@ -24,6 +25,10 @@ static const struct { const char *name; uint8_t btn, v[4]; } PAGE[NPAGE] = {   /
     [PG_SEQ] = {"SEQUENCE", B_SEQ, {V_TEMPO, V_GATE, V_SWING, V_LENGTH}},
     [PG_GRAIN] = {"GRAINS", B_HOME, {V_GSIZE, V_GSPREAD, V_GDENS, V_GSCAN}},     /* HOME again, in GRAIN mode */
     [PG_RSMP] = {"RESAMPLE", B_REC, {0, NONE, NONE, NONE}},      /* KNOB 1: resample.c RS_LEN */
+    [PG_TURING] = {"TURING", B_SEQ, {X + X_TSTEP, X + X_TCHANGE, X + X_TLENGTH, X + X_TSPAN}},   /* SEQ: first this, PLACES, SEQUENCE, SOURCE */
+    [PG_SOURCE] = {"SOURCE", B_SEQ, {X + X_TSRC, X + X_TKEEP, X + X_TGRAV, X + X_TCHANCE}},
+    [PG_PLACES] = {"PLACES", B_SEQ, {X + X_PSTEP, X + X_PCHANGE, X + X_PLENGTH, X + X_PRANGE}},
+    [PG_TIDE] = {"TIDE", B_LFO, {X + X_DSPEED, X + X_DFILTER, X + X_DPLACE, X + X_DGRAIN}},      /* LFO again */
     [PG_SAVE] = {"SAVE", B_SAVE, {NONE, NONE, NONE, NONE}},
 };
 
@@ -31,6 +36,8 @@ static struct {
     uint8_t page, back, slot, slot_used, splash;
     int8_t result;                               /* SAVE: 1 stored, -1 failed, 0 not pressed yet */
     uint32_t t0, sig[4];
+    uint32_t row_ms, row;                        /* TURING, PLACES: when the one that plays was read; its number, 0: stopped */
+    uint32_t tide_ms, tide;                      /* TIDE: when its marks were read; their places, 8 bits each */
     uint32_t load_ms, load;                      /* GLOBAL: the audio's load %, voices << 8, shed << 16 */
 } ui;
 
@@ -52,6 +59,10 @@ static const param_t *knob_param(uint32_t k, int16_t **v)
     if (ui.page == PG_RSMP) {
         *v = &rs.len;
         return &RS_LEN;
+    }
+    if (i >= X) {
+        *v = &cur.x[i - X];
+        return &XPARAM[i - X];
     }
     *v = ui.page == PG_GLO ? &set.g[i] : &cur.v[i];
     return ui.page == PG_GLO ? &GLOBAL[i] : &PARAM[i];
@@ -81,7 +92,7 @@ static void draw_wave(void)      /* the sample, the region that plays bright; GR
     uint32_t i, far = ui.page == PG_GRAIN ? s->len / 200u * (uint32_t)cur.v[V_GSPREAD] : 0u;
     memset(&r, 0, sizeof r);
     r.smp = cur_smp;
-    voice_region(&r);
+    region_at(&r, cur.v[V_START] * 32768 / 100);
     for (i = 0; i < SMP_OV_N; i++) {
         uint32_t at = i * (s->len / SMP_OV_N);
         int32_t h = 1 + s->ov[i] * 44 / 127, in = at >= r.start && at < r.end;
@@ -167,7 +178,7 @@ static void draw_steps(void)
     for (i = 0; i < STEPS; i++) {
         const step_t *s = &cur.step[i];
         int32_t x = 5 + (int32_t)(i & 7u) * 29, y = 24 + (int32_t)(i >> 3) * 34;
-        int play = seq.run && seq.step == i, in = i < (uint32_t)cur.v[V_LENGTH];
+        int play = seq_on(i), in = i < (uint32_t)cur.v[V_LENGTH];
         uint16_t f = play ? T_ACCENT : !in ? T_BG : s->type == ST_NOTE ? T_SEL : s->type == ST_TIE ? T_TINT : T_RAISE;
         if (i == rec.cursor)
             cv_rrect(x - 2, y - 2, 30, 32, 5, rec.on ? T_REC : T_TEXT, T_BG);
@@ -188,6 +199,126 @@ static void draw_steps(void)
             add(b, t, sizeof b);
         }
     cv_text(6, 97, &AF_M, b, T_TEXT);
+}
+
+/* the phrase: each place's height, those beyond LENGTH dim; with SOURCE a changed step brighter than the written ones, a
+ * written one that it hides as a line. Returns how many are changed */
+static uint32_t draw_row(void)
+{
+    uint8_t pool[STEPS * CHORD];
+    uint32_t i, src = src_pool(pool), len = (uint32_t)cur.x[X_TLENGTH], changed = 0;
+    int32_t lo = 127, hi = 0;
+    for (i = 0; i < src; i++) {
+        lo = pool[i] < lo ? pool[i] : lo;
+        hi = pool[i] > hi ? pool[i] : hi;
+    }
+    hi += 12 * (cur.x[X_TSPAN] - 1);
+    for (i = 0; i < PHRASE; i++) {
+        int32_t x = 5 + (int32_t)i * 29 / 2, h = 6 + tur.cell[i] * 56 / 255, play = ui.row == i + 1u;
+        uint32_t alt = src && i < len && (tur.changed >> i & 1u);
+        step_t s;
+        if (src && i < len) {
+            tur_get(i, &s);
+            h = s.type == ST_NOTE ? 6 + clampi((s.note[0] - 12 * snd.oct - lo) * 56 / (hi - lo + 1), 0, 56) : s.type == ST_TIE ? 3 : 1;
+            changed += alt;
+        }
+        cv_rrect(x, 88 - h, 12, h, h > 5 ? 3 : 0, i >= len ? T_RAISE : play ? T_ACCENT : alt ? T_TEXT : T_SEL, T_BG);
+        if (alt && cur.step[i].type == ST_NOTE)
+            cv_rect(x, 82 - clampi((cur.step[i].note[0] - lo) * 56 / (hi - lo + 1), 0, 56), 12, 2, T_SEL);
+    }
+    return changed;
+}
+
+static void draw_turing(void)                    /* the step's real length, the note that plays, the scale */
+{
+    char b[24] = "", t[12];
+    uint32_t gate;
+    step_t s;
+    (void)draw_row();
+    fmt_time(t, tur_ms(&gate));
+    add(b, "EVERY ", sizeof b);
+    add(b, t, sizeof b);
+    cv_text(6, 97, &AF_M, b, T_TEXT);
+    b[0] = 0;
+    if (ui.row) {
+        tur_get((ui.row - 1u) & (PHRASE - 1u), &s);
+        if (s.type == ST_NOTE)
+            note_text(b, s.note[0]);
+    } else {
+        add(b, L_NOTE[cur.v[V_ROOT]], sizeof b);
+        add(b, " ", sizeof b);
+        add(b, L_SCALE[tur_scale()], sizeof b);
+    }
+    cv_text_r(234, 97, &AF_M, b, ui.row ? T_ACCENT : T_MID, T_BG);
+}
+
+static void draw_source(void)
+{
+    char b[24] = "", t[12];
+    uint8_t pool[STEPS * CHORD];
+    uint32_t n = draw_row();
+    if (!cur.x[X_TSRC])
+        add(b, "TURING'S OWN PHRASE", sizeof b);
+    else if (!src_pool(pool))
+        add(b, "WRITE A SEQUENCE", sizeof b);
+    else if (!n)
+        add(b, "AS WRITTEN", sizeof b);
+    else {
+        fmt_int(b, (int32_t)n);
+        add(b, " OF ", sizeof b);
+        fmt_int(t, cur.x[X_TLENGTH]);
+        add(b, t, sizeof b);
+        add(b, " CHANGED", sizeof b);
+    }
+    cv_text(6, 97, &AF_M, b, cur.x[X_TSRC] && !src_pool(pool) ? T_REC : T_TEXT);
+}
+
+static void row_read(uint32_t page)              /* eight times a second: a redraw takes longer than the shortest steps */
+{
+    if (ui.row && seq.run && fm1_ms - ui.row_ms < 125u)
+        return;
+    ui.row_ms = fm1_ms;
+    ui.row = page != PG_PLACES ? (seq.run && cur.x[X_TON] ? tur.pos + 1u : 0u) : seq.run && cur.x[X_PON] ? pl.pos + 1u : 0u;
+}
+
+/* the recording, as far as RANGE reaches bright; a mark for each place, the one being read in the accent */
+static void draw_places(void)
+{
+    const smp_t *s = smp(cur_smp);
+    int32_t from = cur.v[V_START] * 232 / 100, wide = (232 - from) * cur.x[X_PRANGE] / 100;
+    uint32_t i, n = (uint32_t)cur.x[X_PLENGTH];
+    for (i = 0; i < SMP_OV_N; i++) {
+        int32_t x = 2 * (int32_t)i, h = 1 + s->ov[i] * 34 / 127;
+        cv_rect(4 + x, 62 - h, 1, 2 * h, x >= from && x <= from + wide ? T_THEME : T_DIM);
+    }
+    for (i = 0; i <= n; i++) {                   /* (the one being read last, over the others) */
+        uint32_t k = i < n ? i : ui.row - 1u;
+        if (k < n)
+            cv_rect(3 + from + wide * pl.cell[k] / 256, i < n ? 102 : 24, i < n ? 2 : 3, i < n ? 12 : 90, i < n ? T_TEXT : T_ACCENT);
+    }
+}
+
+static void tide_read(void)                      /* four times a second: where the three are on their lines */
+{
+    uint32_t c, r = 0;
+    if (ui.tide && fm1_ms - ui.tide_ms < 250u)
+        return;
+    ui.tide_ms = fm1_ms;
+    for (c = 0; c < TD_N; c++)
+        r |= (uint32_t)(78 + tide_to(c) * 74 / 32768) << 8u * c;
+    ui.tide = r;
+}
+
+static void draw_tide(void)                      /* three lines, as wide as their depth, and the water's mark on each */
+{
+    uint32_t c;
+    for (c = 0; c < TD_N; c++) {
+        int32_t y = 36 + (int32_t)c * 30, w = cur.x[X_DFILTER + c] * 74 / 100, x = 72 + (int32_t)(ui.tide >> 8u * c & 255u);
+        cv_text(6, y - 6, &AF_S, XPARAM[X_DFILTER + c].name, w ? T_TEXT : T_DIM);
+        cv_rect(76, y, 149, 1, T_LINE);
+        cv_rect(150 - w, y - 1, 2 * w + 1, 3, T_THEME);
+        cv_rrect(x - 4, y - 9, 9, 19, 4, w ? T_ACCENT : T_RAISE, T_BG);
+    }
 }
 
 static void draw_resample(void)
@@ -279,7 +410,28 @@ static void draw_mid(void)
         cv_text_in(0, 96, 240, &AF_S, c, ui.load >> 16 ? T_REC : T_MID, T_BG);
         cv_text_r(234, 0, &AF_S, APP_SHORT " " APP_VERSION, T_MID, T_BG);
         break;
-    case PG_SEQ: draw_steps(); break;
+    case PG_SEQ:
+        if (cur.x[X_TON])
+            cv_text_r(234, 0, &AF_S, "TURING IS ON", T_MID, T_BG);
+        draw_steps();
+        break;
+    case PG_TURING:
+        cv_text_r(234, 0, &AF_S, cur.x[X_TON] ? "ON" : "OFF", cur.x[X_TON] ? T_ACCENT : T_REC, T_BG);
+        draw_turing();
+        break;
+    case PG_SOURCE:
+        cv_text_r(234, 0, &AF_S, cur.x[X_TON] ? "TURING IS ON" : "TURING IS OFF", cur.x[X_TON] ? T_MID : T_REC, T_BG);
+        draw_source();
+        break;
+    case PG_PLACES:
+        cv_text_r(234, 0, &AF_S, cur.x[X_PON] ? "ON" : "OFF", cur.x[X_PON] ? T_ACCENT : T_REC, T_BG);
+        draw_places();
+        break;
+    case PG_TIDE:
+        if (cur.x[X_DGRAIN] && cur.v[V_MODE] != MODE_GRAIN)
+            cv_text_r(234, 0, &AF_S, "GRAINS: IN GRAIN MODE", T_REC, T_BG);
+        draw_tide();
+        break;
     case PG_SAVE: draw_save(); break;
     }
     cv_blit(0, MID_Y);
@@ -360,8 +512,9 @@ static void ui_draw(void)
     }
     if (ui.splash) {
         if (!ui.sig[0]) {
-            draw_text_line(0, 98, 240, &AF_M, APP_NAME, T_TEXT, T_BG, 1);
-            draw_text_line(0, 128, 240, &AF_S, APP_VERSION, T_MID, T_BG, 1);
+            draw_text_line(0, 58, 240, &AF_L, APP_LINE1, T_TEXT, T_BG, 1);
+            draw_text_line(0, 92, 240, &AF_L, APP_LINE2, T_TEXT, T_BG, 1);
+            draw_text_line(0, 142, 240, &AF_L, APP_VERSION, T_ACCENT, T_BG, 1);
             ui.sig[0] = 1;
         }
         return;
@@ -369,12 +522,23 @@ static void ui_draw(void)
     s[0] = sig_add(sig_add(sig_add(sig_add(h, set.preset | (uint32_t)dirty << 8), cur_smp | (uint32_t)smp_missing << 8),
                            (uint32_t)rec.on | (uint32_t)(rs.state != RS_IDLE) << 1), (uint32_t)seq.run | (uint32_t)snd.hold << 1) | 1u;
     h = sig_add(h, ui.page);
-    s[1] = sig_mem(sig_mem(h, cur.v, sizeof cur.v), set.g, sizeof set.g);
+    s[1] = sig_mem(sig_mem(sig_mem(h, cur.v, sizeof cur.v), cur.x, sizeof cur.x), set.g, sizeof set.g);
     s[3] = s[1] = sig_add(s[1], (uint32_t)(ui.result + 1)) | 1u;
     s[1] = sig_add(sig_add(s[1], cur_smp), ui.slot | (uint32_t)ui.slot_used << 8);
     if (ui.page == PG_GLO) {
         load_read();
         s[1] = sig_add(s[1], ui.load);
+    }
+    if (ui.page == PG_TIDE) {
+        tide_read();
+        s[1] = sig_add(s[1], ui.tide);
+    }
+    if (ui.page == PG_TURING || ui.page == PG_PLACES || ui.page == PG_SOURCE) {
+        row_read(ui.page);
+        for (i = 0; i < PHRASE; i++)
+            s[1] = sig_add(s[1], ui.page == PG_PLACES ? pl.cell[i] : (uint32_t)tur.cell[i] | (uint32_t)tur.alt[i] << 8);
+        s[1] = sig_add(s[1], tur.changed | (uint32_t)tur.hit << 16);
+        s[1] = sig_add(s[1], ui.row | (uint32_t)(snd.oct + 3) << 8);
     }
     if (ui.page == PG_RSMP)
         s[3] = s[1] = sig_add(s[1], (uint32_t)rs.len | (uint32_t)rs.state << 4 | (uint32_t)rs.silent << 8);

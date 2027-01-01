@@ -80,7 +80,7 @@ from the repository root.
   values that were ever stored are never reused or reordered. Records carry the app's own `APP_ID`; check every
   loaded value (another firmware, an older version, a damaged sector).
 - **Do not touch `firmware/loader/`, the boot guard and UBOOT paths in `main.c`, the update entry (`ota.c`,
-  `ota_hw.c`, the SysEx path in `usb.c`), the package identity `FM-1_900` or the USB product name** without the user
+  `ota_hw.c`, the SysEx path in `usb.c`), the package identity (`FM-1_43383` + version, `ID_PREFIX` in build.py) or the USB product name** without the user
   asking: they decide whether a bad image can still be replaced over USB. The installers find the FM-1 by its USB
   name (it must keep "Felucca" or "FM-1") and check the identity.
 - **Reserved gestures:** OCT− + OCT+ held 5 s enters UBOOT (recovery). An app must not give that combination

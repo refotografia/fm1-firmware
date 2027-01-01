@@ -51,7 +51,14 @@ EXPORT float *web_out_l(void) { return web_l; }
 EXPORT float *web_out_r(void) { return web_r; }
 EXPORT uint16_t *web_screen(void) { return host_fb; }
 EXPORT uint32_t web_screen_draws(void) { return web_draws; }
-EXPORT uint8_t *web_leds(void) { return host_led; }        /* 41 key ids: 0..13 matrix buttons, 14..40 note keys */
+EXPORT uint8_t *web_leds(void)             /* 41 key ids: 0..13 matrix buttons, 14..40 note keys; 0 dark, 1 lit, 2 glow */
+{
+    static uint8_t l[41];
+    uint32_t i;
+    for (i = 0; i < 41u; i++)
+        l[i] = host_led[i] ? 1u : host_dim[i] ? 2u : 0u;
+    return l;
+}
 EXPORT uint32_t web_button_id(uint32_t label) { return label < NB ? panel.btn[label] : 255u; }
 EXPORT void web_keys(uint32_t mask) { fm1_in.notes = mask & ((1u << 27) - 1u); }
 EXPORT void web_buttons(uint32_t labels)      /* bit b = label b (panel.c B_*) held */

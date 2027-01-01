@@ -43,10 +43,10 @@ PHASES, PHASES_L = 4, 2                # horizontal phases per glyph (aa_raster.
 # faces stored Huffman-coded (--huff): M and L. S, the most drawn and the least compressible (-15 %), stays
 # 2 px per byte, so the labels draw at full speed
 HUFF = [("M", "L")]
-# L (28 px) is a sparse face for big titles and values: the space as its range and these as extras, no lowercase.
+# L (28 px) is a sparse face for big titles and values: the space as its range and these as extras, of the lowercase only the start screen's.
 # Add a character here when the app draws it in L (each costs ~150 B of flash); tests/app_test.c checks that the
 # app's name is covered (a missing glyph draws nothing)
-L_CHARS = " #+-./0123456789ABCDEFGHIJKLMNOPQRSTUVWXY"
+L_CHARS = " #+-./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYaefghimnrtvw"
 
 
 def preset(name):

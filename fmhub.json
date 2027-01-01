@@ -1,0 +1,13 @@
+{
+  "what": "A texture and drone sampler: eight voices play hard disks, a coffee maker, a projector and church bells as pitched, looping sounds. Freeze them into grains, hold layers, add filter, LFO and chorus, sequence 16 steps, and resample what you play into a new sound.",
+  "author": "Guilherme Maranhão",
+  "kinds": [
+    "synth"
+  ],
+  "devices": [
+    "m-vave-fm-1"
+  ],
+  "image": "docs/card.png",
+  "color": "#FFA030",
+  "sounds": "own: recorded by the maker (hard disks, a coffee maker, a projector, a heater, church bells), CC BY-SA 4.0"
+}

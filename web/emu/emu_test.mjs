@@ -37,12 +37,18 @@ ok(p > 0.02 && p <= 0.5, `a key sounds (peak ${p.toFixed(3)})`);
 ok(leds()[14] === 1, "a key lights its LED");
 ex.web_keys(0);
 render(260);                                 // (the default RELEASE: 0.64 s)
-ok(render(20) === 0 && leds()[14] === 0, "released: silent, LED dark");
+ok(render(20) === 0 && leds()[14] === 2, "released: silent, its LED only glows");
 
 ex.web_buttons(1 << 10);                     // PLAY
 render(20);
 ok(leds()[ex.web_button_id(10)] === 1, "PLAY held lights its LED");
 ex.web_buttons(0);
+ok(render(100) > 0.02, "PLAY on a fresh unit: it plays by itself (TURING)");
+ex.web_buttons(1 << 10);                     // and off again
+render(20);
+ex.web_buttons(0);
+render(300);
+ok(render(20) === 0, "PLAY again: silent");
 
 const draws = ex.web_screen_draws();
 ex.web_enc(3, 2);                            // KNOB 1

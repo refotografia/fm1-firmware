@@ -15,7 +15,7 @@
   web/make_site.py build/firmware.fwsc VERSION OUT_DIR [NAME]
 
 The package must be one made by tools/build.py (the platform's own loader, no vendor files). Its identity
-(FM-1_9xx) is read from the package; the device must report it after the install. Try it locally:
+(FM-1_<number>) is read from the package; the device must report it after the install. Try it locally:
   python3 web/make_site.py build/firmware.fwsc dev build/site && python3 -m http.server -d build/site 8000
   then http://localhost:8000/webapp/installer/ in Chrome or Edge (WebMIDI needs localhost or https).
 """
@@ -42,7 +42,9 @@ def product_of(raw):
 
 def app_name():
     m = re.search(r'^#define APP_NAME "([^"]*)"', (ROOT / "firmware/app/app.c").read_text(), re.M)
-    return m.group(1) if m else "Firmware"
+    if not m:
+        raise SystemExit("make_site: no #define APP_NAME \"...\" in firmware/app/app.c")
+    return m.group(1)
 
 
 def main(pkg, version, out, name=None):
@@ -50,8 +52,8 @@ def main(pkg, version, out, name=None):
     raw = pkg.read_bytes()
     product = product_of(raw)
     name = name or app_name()
-    if not re.fullmatch(r"FM-1_9\d\d", product):
-        raise SystemExit(f"{pkg}: identity {product!r} is not one of this platform's packages (FM-1_9xx)")
+    if not re.fullmatch(r"FM-1_[1-9]\d{2,13}", product):
+        raise SystemExit(f"{pkg}: identity {product!r} is not a custom firmware's (FM-1_<number>)")
     if b"FELUCCA-LOADER-1" not in raw:              # the loader marker: never publish a package with vendor files
         raise SystemExit(f"{pkg}: not made by tools/build.py (no loader marker); the site ships only those "
                          "(a package patched from an official one carries vendor files)")

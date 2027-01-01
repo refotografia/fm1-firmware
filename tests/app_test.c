@@ -40,6 +40,12 @@ static void press(uint32_t b)                           /* a button down and up 
     host_press(b, 0);
     host_frame();
 }
+static void go(uint32_t page)                           /* to a page by its button, as often as it takes */
+{
+    uint32_t i;
+    for (i = 0; i < 5u && ui.page != page; i++)
+        press(PAGE[page].btn);
+}
 static void turn(uint32_t role, int32_t n)
 {
     host_turn(role, n);
@@ -67,6 +73,9 @@ static void fresh(void)                                 /* a unit straight from 
     memset(&snd, 0, sizeof snd);
     memset(&seq, 0, sizeof seq);
     memset(&rec, 0, sizeof rec);
+    memset(&tur, 0, sizeof tur);
+    memset(&tide, 0, sizeof tide);
+    memset(&pl, 0, sizeof pl);
     memset(&ui, 0, sizeof ui);
     memset(&rs, 0, sizeof rs);
     memset(ram, 0, sizeof ram);
@@ -97,18 +106,18 @@ static void power_cycle(void)                           /* the app's RAM gone, t
 /* ---------------------------------------------------------------- screens --- */
 static void screen(void)
 {
-    static const uint8_t PB[8] = {B_HOME, B_FX, B_ENV, B_LFO, B_EDIT, B_SCL, B_GLO, B_SEQ};
-    static const char *const PN[8] = {"home", "fx", "env", "lfo", "edit", "scl", "glo", "seq"};
+    static const uint8_t PG[12] = {PG_HOME, PG_FX, PG_ENV, PG_LFO, PG_EDIT, PG_SCL, PG_GLO, PG_SEQ, PG_TURING, PG_TIDE, PG_PLACES, PG_SOURCE};
+    static const char *const PN[12] = {"home", "fx", "env", "lfo", "edit", "scl", "glo", "seq", "turing", "tide", "places", "source"};
     uint32_t i, k;
     int all = 1;
-    const char *c = APP_NAME;
+    const char *c = APP_NAME APP_VERSION;
     host_boot();
     host_frame();
-    check("boot: the name drawn", ink_rows(92, 145) > 20u && ink_rows(0, 80) == 0u);
+    check("boot: the name drawn", ink_rows(58, 127) > 35u && ink_rows(142, 177) > 15u && ink_rows(0, 58) == 0u);
     for (; *c; c++)
-        all &= glyph_at(&AF_M, (uint8_t)*c) >= 0;
-    check("boot: every character of APP_NAME is in its font", all);
-    check("... and the name fits the screen", text_w(&AF_M, APP_NAME) <= 232);
+        all &= glyph_at(&AF_L, (uint8_t)*c) >= 0;
+    check("boot: every character of the name and the version is in the large font", all);
+    check("... and the name fits the screen", text_w(&AF_L, APP_LINE1) <= 232 && text_w(&AF_L, APP_LINE2) <= 232 && !strcmp(APP_NAME, APP_LINE1 APP_LINE2));
     shot("boot");
     for (i = 0; i < 70u; i++)
         host_frame();
@@ -120,10 +129,10 @@ static void screen(void)
     host_frame();
     check("app_redraw: every strip drawn again", ink_rows(0, 26) > 5u && ink_rows(28, 148) > 40u && ink_rows(164, 234) > 40u);
 
-    for (i = 0; i < 8u; i++) {
+    for (i = 0; i < 12u; i++) {
         if (i)
-            press(PB[i]);
-        check(PN[i], PAGE[ui.page].btn == PB[i] && ink_rows(28, 148) > 10u && host_led[panel.btn[PB[i]]]);
+            go(PG[i]);
+        check(PN[i], ui.page == PG[i] && ink_rows(28, 148) > 10u && host_led[panel.btn[PAGE[PG[i]].btn]]);
         shot(PN[i]);
         for (k = 0; k < 4u; k++) {                      /* each knob of the page changes the screen */
             int16_t *v, was;
@@ -143,14 +152,34 @@ static void screen(void)
         }
     }
     check("every knob of every page: its value and the screen change", all);
+    press(B_HOME);
     press(B_SEQ);
-    check("SEQ again: back to HOME", ui.page == PG_HOME);
+    k = ui.page == PG_TURING;
+    press(B_SEQ);
+    k &= ui.page == PG_PLACES;
+    press(B_SEQ);
+    k &= ui.page == PG_SEQ;
+    press(B_SEQ);
+    k &= ui.page == PG_SOURCE;
+    press(B_SEQ);
+    check("SEQ: TURING, PLACES, SEQUENCE, SOURCE, HOME", k && ui.page == PG_HOME);
+    press(B_LFO);
+    k = ui.page == PG_LFO;
+    press(B_LFO);
+    k &= ui.page == PG_TIDE;
+    press(B_LFO);
+    check("LFO: LFO, TIDE, HOME", k && ui.page == PG_HOME);
+    go(PG_SEQ);
+    press(B_LFO);
+    press(B_SEQ);
+    check("from another page: the first one again", ui.page == PG_TURING);
+    press(B_HOME);
 
-    for (i = 0; i < 8u; i++) {                          /* the widest values: every list entry, both ends */
+    for (i = 0; i < 12u; i++) {                          /* the widest values: every list entry, both ends */
         int32_t e;
         ui.page = PG_HOME;
         if (i)
-            press(PB[i]);
+            go(PG[i]);
         for (e = -4; e <= 12; e++) {
             for (k = 0; k < 4u; k++) {
                 int16_t *v;
@@ -180,7 +209,7 @@ static void screen(void)
 /* ---------------------------------------------------------------- controls --- */
 static void controls(void)
 {
-    uint32_t i;
+    uint32_t i, k;
     fresh();
     turn(EN_SELECT, 1);
     check("SELECT: the next sample, its id in the preset, unsaved", cur_smp == 1u && cur.smp_id == SMP[1].id && dirty);
@@ -220,12 +249,39 @@ static void controls(void)
     fm1_in.notes = 1u;
     host_frame();
     check("a held key lights", host_led[14]);
-    turn(EN_K3, -1);
-    check("GLO: LEDs off", !host_led[14] && !host_led[panel.btn[B_GLO]]);
+    for (i = 0, k = 0; i < 41u; i++)
+        k += host_dim[i];
+    check("LEDS ON: every button and key glows", set.g[G_LEDS] == LEDS_ON && k == 41u && !host_dim_lo);
+    turn(EN_K3, 1);
+    for (i = 0, k = 0; i < 41u; i++)
+        k += host_dim[i];
+    check("LEDS DIM: a darker glow, a held key still lit", k == 41u && host_dim_lo && host_led[14]);
+    turn(EN_K3, 1);
+    for (i = 0, k = 0; i < 41u; i++)
+        k += host_dim[i];
+    check("LEDS ACTIVE: no glow, what is on is lit", !k && host_led[14] && host_led[panel.btn[B_GLO]] && !host_led[15]);
+    turn(EN_K3, -3);
+    for (i = 0, k = 0; i < 41u; i++)
+        k += host_dim[i] + host_led[i];
+    check("LEDS OFF: all dark", set.g[G_LEDS] == LEDS_OFF && !k);
     fm1_in.notes = 0;
+    turn(EN_K3, 1);
+    press(B_HOME);
+    check("the octave where it was: OCT LEDs only glow", !snd.oct && !host_led[panel.btn[B_OCTUP]] && !host_led[panel.btn[B_OCTDN]]);
+    press(B_OCTUP);
+    check("an octave up: OCT+ stays lit, OCT- not", snd.oct == 1 && host_led[panel.btn[B_OCTUP]] && !host_led[panel.btn[B_OCTDN]]);
+    press(B_OCTDN);
+    press(B_OCTDN);
+    check("an octave down: OCT- stays lit, OCT+ not", snd.oct == -1 && !host_led[panel.btn[B_OCTUP]] && host_led[panel.btn[B_OCTDN]]);
+    snd.oct = 0;
+    go(PG_SEQ);
+    turn(EN_K4, -4);
+    for (i = 0, k = 0; i < 27u; i++)
+        k |= (uint32_t)host_dim[14u + i] << i;
+    check("SEQ: the pattern's 12 steps glow, the other keys are dark", cur.v[V_LENGTH] == 12 && k == 0xd5ad5u);
 
     fresh();                                            /* the sequencer page */
-    press(B_SEQ);
+    go(PG_SEQ);
     key(WHITE_KEY[4]);
     check("SEQ: a white key selects its step and is silent", rec.cursor == 4u && !snd.v[0].on);
     turn(EN_SELECT, 1);
@@ -297,12 +353,16 @@ static void persistence(void)
     for (uint32_t i = 0; i < V_MAX; i++)
         p.v[i] = i & 1u ? 32767 : -32768;
     memset(p.step, 255, sizeof p.step);
+    for (uint32_t i = 0; i < X_MAX; i++)
+        p.x[i] = i & 1u ? 32767 : -32768;
     store_save(1, APP_ID, &p, sizeof p);
     turn(EN_PRESET, 1);
     {
         int ok = 1;
         for (uint32_t i = 0; i < NV; i++)
             ok &= cur.v[i] >= PARAM[i].lo && cur.v[i] <= PARAM[i].hi;
+        for (uint32_t i = 0; i < NX; i++)
+            ok &= cur.x[i] >= XPARAM[i].lo && cur.x[i] <= XPARAM[i].hi;
         for (uint32_t i = 0; i < STEPS; i++)
             ok &= cur.step[i].type < NSTEP && cur.step[i].n <= CHORD && cur.step[i].note[3] < 128u;
         check("damaged values: every one back in its range", ok);
@@ -795,7 +855,7 @@ static void scales(void)
     host_render(buf, 64);
     check("MIDI notes play as sent", snd.v[snd.newest].note == 56u);
     host_midi(0x80, 56, 0);
-    press(B_SEQ);
+    go(PG_SEQ);
     press(B_REC);
     key(3);
     check("step entry stores what sounded", cur.step[0].n == 1u && cur.step[0].note[0] == 55u);
@@ -842,6 +902,7 @@ static void pattern(uint32_t len)                       /* an empty one: 120 BPM
     cur.v[V_TEMPO] = 120;
     cur.v[V_GATE] = 50;
     cur.v[V_LENGTH] = (int16_t)len;
+    cur.x[X_TON] = 0;
 }
 
 static void sequencer(void)
@@ -954,8 +1015,11 @@ static void sequencer(void)
     press(B_PLAY);
     watch(1.5);
     turn(EN_PRESET, 1);
+    host_render(buf, CTL);
+    check("another preset while it plays: this one has no pattern, TURING goes on", seq.run && cur.x[X_TON] && gates() == 1u);
+    cur.x[X_TON] = 0;
     host_render(buf, 32768);
-    check("another preset: its pattern plays on (empty: silent)", seq.run && gates() == 0u);
+    check("... TURING off: its empty pattern, silent", seq.run && gates() == 0u);
     pattern(16);
     for (i = 0; i < 16u; i++)
         put(i, ST_NOTE, 4);
@@ -970,7 +1034,7 @@ static void sequencer(void)
 
     fresh();                                            /* played in and played back, through the panel alone */
     snappy();
-    press(B_SEQ);
+    go(PG_SEQ);
     press(B_REC);
     key(7);
     key(11);
@@ -1547,7 +1611,7 @@ static void resample(void)
         }
     check("the page: nothing cut", host_clipped == 0u);
     rs.state = RS_IDLE;
-    press(B_SEQ);
+    go(PG_SEQ);
     press(B_REC);
     check("REC on SEQ: still the steps", ui.page == PG_SEQ && rec.on);
 }
@@ -1721,12 +1785,13 @@ static void sound(void)
     check("ONE SHOT cut off anywhere: no click at its end", held == 0u && m1 < 400);
 
     fresh();                                            /* the clock */
+    cur.x[X_TON] = 0;
     cur.v[V_TEMPO] = 120;                               /* 8 sixteenths a second */
     cur.v[V_LENGTH] = 16;
     press(B_PLAY);
     host_render(buf, FS / CTL * CTL);
     check("PLAY at 120 BPM: step 8 after a second (a block short of 9)", seq.step == 7u || seq.step == 8u);
-    press(B_SEQ);
+    go(PG_SEQ);
     shot("seq_play");
     cur.v[V_LENGTH] = 3;
     host_render(buf, FS / CTL * CTL);
@@ -1739,6 +1804,752 @@ static void sound(void)
     check("MASTER at zero: silent", peak(buf + 2u * 64u, 960) == 0);
     host_adc[FM1_ADC_MASTER] = 700;
     quiet();
+}
+
+/* ---------------------------------------------------------------- TURING, TIDE --- */
+#define TN 400u
+static struct { double t, off; uint32_t note; } tn[TN];
+static uint32_t tns;
+static void listen(double s)                            /* each note TURING begins, and when it lets go of it */
+{
+    uint32_t b, i, last = snd.age;
+    tns = 0;
+    for (b = 0; b < s * FS / CTL; b++) {
+        host_render(buf, CTL);
+        for (i = 0; i < NVOICE; i++)
+            if (snd.v[i].on && snd.v[i].age == last + 1u + tns && snd.v[i].src == SRC_SEQ && tns < TN) {
+                tn[tns].t = (double)b * CTL / FS;
+                tn[tns].off = 0;
+                tn[tns++].note = snd.v[i].note;
+            }
+        for (i = 0; i < tns; i++) {
+            uint32_t k, held = 0;
+            for (k = 0; k < NVOICE; k++)
+                held |= snd.v[k].gate && snd.v[k].age == last + 1u + i;
+            if (!held && !tn[i].off)
+                tn[i].off = (double)b * CTL / FS;
+        }
+        if (tns && snd.age > last + tns)
+            tns = TN;                                   /* (two in a block: never) */
+    }
+}
+static int near_(double a, double b) { return fabs(a - b) < 0.0032; }
+
+static void turing(void)
+{
+    uint32_t i, k, same, a[16];
+    int ok;
+    fresh();                                            /* straight from the box: PLAY, nothing else */
+    press(B_PLAY);
+    listen(6.0);
+    check("PLAY without a pattern: TURING plays at once", tns > 1u && tn[0].t == 0);
+    for (ok = tns < TN, i = 1; i < tns; i++)            /* attack 64 ms, release 640 ms */
+        ok &= near_(tn[i].t - tn[i - 1u].t, 0.704);
+    check("... a note as long as the envelope, one after the other", ok && tns == 9u && near_(tn[0].off, 0.064));
+    for (ok = 1, i = 0; i < tns; i++)
+        ok &= tn[i].note >= 48u && tn[i].note <= 72u && (0x295u >> tn[i].note % 12u & 1u);
+    check("... pentatonic on C while no scale is chosen, two octaves", ok);
+    go(PG_TURING);
+    shot("turing_play");
+    k = gates();
+    press(B_PLAY);
+    host_render(buf, FS / CTL * CTL);
+    check("stop: the last note fades in its own time", k <= 1u && gates() == 0u && peak(buf + 2u * 40000u, 2048) == 0);
+
+    fresh();
+    cur.x[X_TCHANGE] = 0;
+    cur.x[X_TLENGTH] = 5;
+    press(B_PLAY);
+    listen(12.0);
+    for (ok = tns > 14u, same = 0, i = 5; i < tns; i++)
+        ok &= tn[i].note == tn[i - 5u].note;
+    for (i = 1; i < 5u; i++)
+        same += tn[i].note == tn[0].note;
+    check("CHANGE 0: the phrase of five goes round, always the same", ok && same < 4u);
+    cur.x[X_TLENGTH] = 8;
+    cur.x[X_TCHANGE] = 100;
+    listen(20.0);
+    for (same = 0, i = 8; i < tns; i++)
+        same += tn[i].note == tn[i - 8u].note;
+    check("CHANGE 100: another note nearly every time", tns > 20u && same < tns / 3u);
+    cur.x[X_TCHANGE] = 25;
+    for (i = 0; i < 16u; i++)
+        a[i] = tur.cell[i];
+    for (k = 0, i = 0; i < 40u; i++) {
+        uint32_t j;
+        listen(0.704 * 8);
+        for (j = 0; j < 8u; j++) {
+            k += a[j] != tur.cell[j];
+            a[j] = tur.cell[j];
+        }
+    }
+    check("CHANGE 25: about a quarter of them each time round, and they stay", k > 50u && k < 115u);
+
+    for (ok = 1, i = 0; i < 3u; i++) {                  /* STEP: 25, 200, 400 % */
+        static const int16_t X3[3] = {0, 24, 32};
+        static const double T3[3] = {0.176, 1.408, 2.816};
+        fresh();
+        cur.x[X_TSTEP] = X3[i];
+        press(B_PLAY);
+        listen(T3[i] * 3.5);
+        ok &= tns == 4u && near_(tn[3].t - tn[2].t, T3[i]) && near_(tn[1].off - tn[1].t, 0.064);
+    }
+    check("STEP 25, 200, 400 %: the steps' time, the notes' own unchanged", ok);
+    fresh();
+    cur.v[V_ATT] = 72;                                  /* 1.0 s, 1.4 s sustained below the top, 5.1 s */
+    cur.v[V_DEC] = 76;
+    cur.v[V_SUS] = 50;
+    cur.v[V_REL] = 80;
+    cur.x[X_TSTEP] = 0;
+    press(B_PLAY);
+    listen(8.0);
+    for (i = 0, k = 0; i < NVOICE; i++)
+        k += snd.v[i].on;
+    check("a slow envelope with a decay: layers, each held for attack and decay", tns >= 4u && near_(tn[1].off - tn[1].t, 2.472) && near_(tn[2].t, 3.796) && k == 3u);
+    fresh();
+    cur_smp = 13;                                       /* 0.59 s */
+    cur.v[V_MODE] = MODE_ONESHOT;
+    cur.v[V_ATT] = cur.v[V_REL] = 0;
+    press(B_PLAY);
+    listen(2.0);
+    check("ONE SHOT: at least as long as the recording", tns == 4u && fabs(tn[1].t - SMP[13].len / 22050.0) < 0.02);
+    fresh();
+    cur.v[V_ATT] = cur.v[V_REL] = 0;
+    cur.x[X_TSTEP] = 0;
+    press(B_PLAY);
+    listen(1.0);
+    check("no envelope: 60 ms a step at least", tns >= 16u && tns <= 18u);
+
+    cur.x[X_TCHANGE] = 0;                               /* a thousand steps: not one chance in a hundred */
+    for (i = 0; i < 16u; i++)
+        a[i] = tur.cell[i];
+    for (k = 0; k < 60u; k++)
+        host_render(buf, 44032);
+    for (ok = 1, i = 0; i < 16u; i++)
+        ok &= a[i] == tur.cell[i];
+    check("CHANGE 0: still the same after a thousand steps", ok);
+    fresh();                                            /* its voice taken by the hands before its note ended */
+    cur.v[V_ATT] = 72;
+    cur.v[V_REL] = 80;
+    cur.x[X_TSTEP] = 32;
+    press(B_PLAY);
+    host_render(buf, 4096);
+    fm1_in.notes = 0xffu;
+    host_render(buf, 44032);
+    host_render(buf, 44032);
+    for (i = 0, k = 0; i < NVOICE; i++)
+        k += snd.v[i].gate && snd.v[i].src == SRC_KEY;
+    check("a voice taken from TURING is the hands' as long as they hold it", k == 8u);
+    quiet();
+    for (ok = 1, k = 0; k < 5u * 12u * 4u * 7u; k++) {  /* every scale, root, span and octave, lowest to highest place */
+        uint32_t lo, hi, j;
+        cur.v[V_SCALE] = (int16_t)(k % 5u);
+        cur.v[V_ROOT] = (int16_t)(k / 5u % 12u);
+        cur.x[X_TSPAN] = (int16_t)(1u + k / 60u % 4u);
+        snd.oct = (int8_t)((int32_t)(k / 240u) - 3);
+        lo = tur_note(0);
+        hi = tur_note(255);
+        ok &= lo < 128u && hi < 128u && lo % 12u == (uint32_t)cur.v[V_ROOT] && hi % 12u == lo % 12u;
+        if (!snd.oct)
+            ok &= hi - lo == 12u * (uint32_t)cur.x[X_TSPAN] && lo <= 66u && hi >= 60u;
+        for (j = 0; j < 256u; j++) {
+            uint32_t n = tur_note(j);
+            ok &= n < 128u && (SCALE[tur_scale()] >> (n + 12u - (uint32_t)cur.v[V_ROOT]) % 12u & 1u);
+        }
+    }
+    check("every note in the scale, SPAN octaves from root to root", ok);
+
+    fresh();                                            /* the panel */
+    go(PG_TURING);
+    host_render(buf, CTL);
+    k = tur.cell[0] | (uint32_t)tur.cell[1] << 8 | (uint32_t)tur.cell[2] << 16;
+    turn(EN_SELECT, 1);
+    host_render(buf, CTL);
+    ok = k != (tur.cell[0] | (uint32_t)tur.cell[1] << 8 | (uint32_t)tur.cell[2] << 16) && dirty && cur_smp == 0u;
+    turn(EN_SELECT, -1);
+    host_render(buf, CTL);
+    check("SELECT: another phrase; back: the one before", ok && k == (tur.cell[0] | (uint32_t)tur.cell[1] << 8 | (uint32_t)tur.cell[2] << 16));
+    turn(EN_ALGO, -1);
+    k = cur.x[X_TON] == 0 && cur.v[V_MODE] == MODE_FORWARD;
+    shot("turing_off");
+    turn(EN_ALGO, 1);
+    check("ALGORITHM: off, on; the loop mode stays", k && cur.x[X_TON] == 1);
+    cur.x[X_TCHANGE] = 100;
+    press(B_PLAY);
+    listen(8.0);
+    for (i = 0; i < 16u; i++)
+        a[i] = tur.cell[i];
+    press(B_SAVE);
+    press(B_SAVE);
+    seq.run = 0;
+    power_cycle();
+    host_render(buf, CTL);
+    for (ok = cur.x[X_TCHANGE] == 100, i = 0; i < 16u; i++)
+        ok &= tur.cell[i] == a[i];
+    check("SAVE keeps the phrase as it has become", ok);
+    cur.step[0].type = ST_NOTE;
+    cur.step[0].n = 1;
+    rec.cursor = 4;
+    go(PG_SEQ);
+    press(B_PLAY);
+    host_render(buf, CTL);
+    host_frame();
+    ok = host_led[14] && host_fb[65u * 240u + 9u] != T_ACCENT;   /* (a filled step is lit; the playing one dark) */
+    cur.step[0].type = ST_REST;
+    host_frame();
+    ok &= !host_led[14];
+    cur.x[X_TON] = 0;
+    host_render(buf, CTL);
+    host_frame();
+    check("SEQUENCE while TURING plays: no step is marked as playing", ok && host_led[14]);
+    cur.x[X_TON] = 1;
+    press(B_PLAY);
+    press(B_REC);
+    key(7);
+    check("a step written: PLAY plays the pattern from now on", cur.x[X_TON] == 0);
+    cur.x[X_TON] = 1;
+    press(B_REC);
+    turn(EN_ALGO, 1);
+    check("... also one made with ALGORITHM", cur.x[X_TON] == 0);
+
+    fresh();                                            /* presets from before TURING */
+    for (i = 0; i < 2u; i++) {
+        preset_t p;
+        preset_default(&p, 0);
+        p.version = 2;
+        p.v[V_CUTOFF] = 31;
+        if (i) {
+            p.step[3].type = ST_NOTE;
+            p.step[3].n = 1;
+        }
+        store_save(4u + i, APP_ID, &p, 4u + sizeof p.v + sizeof p.step);
+        preset_load(4u + i);
+        a[i] = (uint32_t)(cur.x[X_TON] == (i ? 0 : 1) && cur.v[V_CUTOFF] == 31 && cur.x[X_TSTEP] == 16 && cur.version == PRESET_VERSION);
+    }
+    check("an older preset: its values kept; its pattern plays, without one TURING", a[0] && a[1]);
+    fresh();                                            /* HOLD, the hands */
+    snd.hold = 1;
+    fm1_in.notes = 1u << 3;
+    host_render(buf, CTL);
+    fm1_in.notes = 0;
+    press(B_PLAY);
+    listen(8.0);
+    press(B_PLAY);
+    host_render(buf, 44032);
+    check("a drone held with HOLD stays under it, and after it", tns == 12u && gates() == 1u);
+    quiet();
+}
+
+static uint32_t start_of(uint32_t cell)                 /* where that place begins in the current sound */
+{
+    int32_t at = cur.v[V_START] * 32768 / 100;
+    return (uint32_t)((uint64_t)smp(cur_smp)->len * (uint32_t)(at + (32768 - at) * (int32_t)cell / 256 * cur.x[X_PRANGE] / 100) >> 15);
+}
+static int by(uint32_t a, uint32_t b, uint32_t d) { return (a > b ? a - b : b - a) <= d; }
+
+static void places(void)
+{
+    uint32_t i, k, b, tol, steps = 0, moved = 0, cells[16];
+    int ok, in = 1;
+    double last = 0;
+    fresh();
+    press(B_PLAY);
+    host_render(buf, 32768);
+    for (i = 0, ok = 1; i < NVOICE; i++)
+        ok &= !snd.v[i].on || snd.v[i].start == 0u;
+    check("PLACES is off at first: START stays", ok && !cur.x[X_PON] && !pl.on);
+    press(B_PLAY);
+
+    fresh();                                            /* a held note, forward, no notes of its own */
+    snappy();
+    cur_smp = 9;                                        /* (a long one) */
+    for (i = 0; i < SMP_N; i++)
+        cur_smp = smp(i)->len > smp(cur_smp)->len ? (uint8_t)i : cur_smp;
+    tol = smp(cur_smp)->len / 128u;
+    cur.x[X_TON] = 0;
+    cur.x[X_PON] = 1;
+    cur.x[X_PCHANGE] = 0;
+    cur.v[V_TEMPO] = 120;
+    cur.v[V_START] = 20;
+    cur.v[V_LOOP] = 30;
+    fm1_in.notes = 1u << 7;
+    host_render(buf, 1024);
+    ok = by(snd.v[snd.newest].start, start_of(0), tol);
+    for (i = 0; i < 16u; i++)
+        cells[i] = pl.cell[i];
+    press(B_PLAY);
+    for (b = 0; b < 11u * FS / CTL / 2u; b++) {         /* 5.5 s: a place every half second */
+        const voice_t *v = &snd.v[snd.newest];
+        host_render(buf, CTL);
+        in &= by(v->start, start_of(pl.cell[pl.pos]), tol) && v->on;
+        if (pl.jump) {
+            double t = (double)b * CTL / FS;
+            in &= !steps || near_(t - last, 0.5);
+            in &= by((uint32_t)v->pos, v->start, 200) && pl.pos == steps % 5u;
+            last = t;
+            steps++;
+        }
+    }
+    check("PLACES under a held note: five places round and round, one a beat, read at once", ok && in && steps == 11u);
+    for (i = 0, moved = 0; i < 5u; i++)
+        moved += !by(start_of(pl.cell[i]), start_of(pl.cell[(i + 1u) % 5u]), tol);
+    for (i = 0, k = 0; i < 16u; i++) {
+        in &= cells[i] == pl.cell[i];
+        k += pl.cell[i] == cur.phrase[i];
+    }
+    check("... CHANGE 0: the same ones all the time; not TURING's row", in && k < 4u);
+    check("... different ones, none before START", moved >= 4u && start_of(0) == (uint32_t)((uint64_t)smp(cur_smp)->len * 6553u >> 15));
+    go(PG_PLACES);
+    shot("places_play");
+    for (k = 0, i = 0; i < 125u; i++) {                 /* two seconds: four places */
+        host_render(buf, 704);
+        host_frame();
+        k += host_blits != 0u;
+    }
+    check("the page follows, a redraw a place", k >= 3u && k <= 6u);
+    k = snd.v[snd.newest].start;
+    press(B_PLAY);
+    host_render(buf, 32768);
+    ok = snd.v[snd.newest].start == k && gates() == 1u;
+    fm1_in.notes = 0;
+    host_render(buf, 4096);
+    fm1_in.notes = 1u << 9;
+    host_render(buf, 1024);
+    check("stop: the held note stays where it is; the next one begins at START", ok && !pl.on && snd.v[snd.newest].start == start_of(0));
+    quiet();
+
+    for (ok = 1, steps = 0, k = 0; k < 3u; k++) {       /* short loops, mostly crossfade: each step at its place at once */
+        fresh();
+        snappy();
+        cur.v[V_MODE] = (int16_t)k;
+        cur.v[V_LOOP] = 10;
+        cur.x[X_TON] = 0;
+        cur.x[X_PON] = 1;
+        cur.x[X_PSTEP] = 0;
+        cur.v[V_TEMPO] = 200;
+        fm1_in.notes = 1u << 7;
+        press(B_PLAY);
+        for (b = 0; b < 4u * FS / CTL; b++) {
+            const voice_t *v = &snd.v[snd.newest];
+            host_render(buf, CTL);
+            if (pl.jump && v->on) {
+                steps++;
+                ok &= by(v->start, start_of(pl.cell[pl.pos]), smp(cur_smp)->len / 100u);
+            }
+        }
+    }
+    check("in the middle of a crossfade too", ok && steps > 100u);
+    quiet();
+    {                                                   /* one low note, a long loop: a jump's edge is no click */
+        int32_t m = 0, still = 0;
+        for (k = 0; k < 2u; k++) {
+            fresh();
+            snappy();
+            cur.v[V_MODE] = MODE_PINGPONG;
+            cur.x[X_TON] = 0;
+            cur.x[X_PON] = (int16_t)k;
+            cur.x[X_PSTEP] = 0;
+            cur.x[X_PCHANGE] = 100;
+            cur.x[X_PRANGE] = 100;
+            host_midi(0x90, 24, 127);
+            press(B_PLAY);
+            for (i = 0; i < 8u; i++) {
+                host_render(buf, 32768);
+                m = max_step(buf, 32768);
+                still = !k && m > still ? m : still;
+                if (k && m > 800)
+                    printf("  a step of %d, %d without PLACES\n", m, still), ok = 0;
+            }
+        }
+        check("a jump makes no click", ok);
+    }
+    for (ok = 1, k = 0; k < NMODE; k++) {               /* every mode, the shortest steps, CHANGE 100: inside, no clicks */
+        int32_t m = 0;
+        fresh();
+        snappy();
+        cur.v[V_MODE] = (int16_t)k;
+        cur.x[X_TON] = 0;
+        cur.x[X_PON] = 1;
+        cur.x[X_PSTEP] = 0;
+        cur.x[X_PCHANGE] = 100;
+        cur.x[X_PRANGE] = 100;
+        cur.v[V_TEMPO] = 240;
+        cur.v[V_CUTOFF] = 60;
+        press(B_PLAY);
+        for (i = 0; i < 12u; i++) {
+            uint32_t j;
+            host_midi(0x90, 48 + (i & 3u) * 5u, 100);
+            host_render(buf, 16384);
+            for (j = 0; j < NVOICE; j++)
+                ok &= !snd.v[j].on || (snd.v[j].end <= smp(cur_smp)->len && snd.v[j].pos >= 0 && snd.v[j].pos <= (int32_t)smp(cur_smp)->len);
+            m = max_step(buf, 16384) > m ? max_step(buf, 16384) : m;            /* (limits only the gross) */
+            host_midi(0x80, 48 + (i & 3u) * 5u, 0);
+        }
+        if (m > 2600)
+            printf("  mode %u: a step of %d\n", k, m), ok = 0;
+    }
+    check("every mode, sixteenths at 240 BPM all over the recording: inside it, no clicks", ok);
+
+    fresh();                                            /* with TURING, each in its own time; the panel; SAVE */
+    go(PG_PLACES);
+    turn(EN_ALGO, 1);
+    ok = cur.x[X_PON] == 1 && cur.v[V_MODE] == MODE_FORWARD && cur.x[X_TON] == 1;
+    host_render(buf, CTL);
+    k = pl.cell[0] | (uint32_t)pl.cell[1] << 8 | (uint32_t)pl.cell[2] << 16;
+    i = tur.cell[0];
+    turn(EN_SELECT, 1);
+    host_render(buf, CTL);
+    ok &= k != (pl.cell[0] | (uint32_t)pl.cell[1] << 8 | (uint32_t)pl.cell[2] << 16) && tur.cell[0] == i && dirty;
+    turn(EN_SELECT, -1);
+    host_render(buf, CTL);
+    check("the page: ALGORITHM on, SELECT other places and back, TURING's phrase untouched", ok &&
+          k == (pl.cell[0] | (uint32_t)pl.cell[1] << 8 | (uint32_t)pl.cell[2] << 16));
+    cur.x[X_PCHANGE] = 100;
+    press(B_PLAY);
+    listen(7.0);
+    for (i = 1, ok = tns == 10u; i < tns; i++)
+        ok &= near_(tn[i].t - tn[i - 1u].t, 0.704);
+    for (i = 0; i < 16u; i++)
+        cells[i] = pl.cell[i];
+    press(B_SAVE);
+    press(B_SAVE);
+    seq.run = 0;
+    power_cycle();
+    host_render(buf, CTL);
+    for (i = 0; i < 16u; i++)
+        ok &= pl.cell[i] == cells[i];
+    check("TURING keeps its own time beside it; SAVE keeps the places", ok && cur.x[X_PON] == 1);
+
+    {                                                   /* a preset stored by 0.5: version 3, no places */
+        preset_t p;
+        fresh();
+        preset_default(&p, 0);
+        p.version = 3;
+        p.x[X_TSTEP] = 9;
+        p.x[X_DFILTER] = 40;
+        p.phrase[0] = 77;
+        for (i = X_PON; i < X_MAX; i++)
+            p.x[i] = 0;
+        store_save(6, APP_ID, &p, (uint32_t)((uint8_t *)p.place - (uint8_t *)&p));
+        preset_load(6);
+        check("a preset saved by 0.5: TURING and TIDE kept, PLACES at its defaults", cur.x[X_TSTEP] == 9 && cur.x[X_DFILTER] == 40 && cur.phrase[0] == 77 &&
+              cur.x[X_PLENGTH] == 5 && cur.x[X_PRANGE] == 50 && !cur.x[X_PON] && (cur.place[0] | cur.place[1] | cur.place[2]) && cur.version == PRESET_VERSION);
+    }
+}
+
+/* what TURING plays, step by step: a bit per note of the written melody's own, 0 a rest */
+#define HN 1200u
+static struct { uint8_t n, note[4]; double t; } heard[HN];
+static uint32_t hears;
+static void hear(uint32_t steps)
+{
+    uint32_t i, was = tur.pos, age = snd.age, first = 1, guard = 0;
+    hears = 0;
+    while (hears < steps && hears < HN && guard++ < 4000000u) {
+        host_render(buf, CTL);
+        if (tur.pos != was || first) {
+            heard[hears].n = 0;
+            heard[hears].t = (double)guard * CTL / FS;
+            for (i = 0; i < NVOICE; i++)
+                if (snd.v[i].on && snd.v[i].age > age && snd.v[i].src == SRC_SEQ && heard[hears].n < 4u)
+                    heard[hears].note[heard[hears].n++] = snd.v[i].note;
+            hears++;
+        }
+        first = 0;
+        was = tur.pos;
+        age = snd.age;
+    }
+}
+static void melody(void)                                /* C3, E3+G3, -, A3, tie, D4, -, C3; 8 steps at 240 BPM */
+{
+    static const uint8_t N[8] = {48, 52, 0, 57, 255, 62, 0, 48};
+    uint32_t i;
+    fresh();
+    snappy();
+    cur.v[V_TEMPO] = 240;
+    cur.v[V_LENGTH] = 8;
+    for (i = 0; i < 8u; i++) {
+        cur.step[i].type = N[i] == 255u ? ST_TIE : N[i] ? ST_NOTE : ST_REST;
+        cur.step[i].n = N[i] && N[i] != 255u;
+        cur.step[i].note[0] = N[i] & 127u;
+    }
+    cur.step[1].n = 2;
+    cur.step[1].note[1] = 55;
+}
+static int as_written(uint32_t h, uint32_t i)
+{
+    const step_t *s = &cur.step[i];
+    uint32_t k, ok = heard[h].n == (s->type == ST_NOTE ? s->n : 0u);
+    for (k = 0; k < heard[h].n; k++)
+        ok &= heard[h].note[k] == s->note[0] || (s->n > 1u && heard[h].note[k] == s->note[1]);
+    return (int)ok;
+}
+
+static void source(void)
+{
+    uint32_t i, k, n[4], rhythm, own;
+    int ok;
+    melody();
+    cur.x[X_TON] = 0;
+    cur.x[X_TLENGTH] = 5;
+    go(PG_SOURCE);
+    turn(EN_K1, 1);
+    check("SOURCE on: TURING on, the sequence's length and clock", cur.x[X_TSRC] && cur.x[X_TON] && cur.x[X_TLENGTH] == 8 && cur.x[X_TSTEP] == STEP_TEMPO);
+    turn(EN_K1, -1);
+    check("... off: as before", !cur.x[X_TSRC] && !cur.x[X_TON] && cur.x[X_TLENGTH] == 5 && cur.x[X_TSTEP] == 16);
+    turn(EN_K1, 1);
+    shot("source_written");
+    cur.x[X_TCHANGE] = 0;
+    press(B_PLAY);
+    hear(40);
+    for (ok = hears == 40u, i = 0; i < hears; i++)
+        ok &= as_written(i, i % 8u) && (!i || near_(heard[i].t - heard[i - 1u].t, 0.0625));
+    check("CHANGE 0: the melody as written, chord, rests, tie and time", ok);
+    press(B_PLAY);
+
+    melody();                                           /* the tie holds on both clocks */
+    cur.v[V_GATE] = 50;
+    cur.v[V_TEMPO] = 60;
+    cur.x[X_TSRC] = cur.x[X_TON] = 1;
+    cur.x[X_TCHANGE] = 0;
+    cur.x[X_TSTEP] = STEP_TEMPO;
+    press(B_PLAY);
+    listen(1.9);
+    ok = tns == 6u && tn[0].note == 48u && tn[1].note != 48u;    /* (the first one once) */
+    for (i = 0, k = 0; i < tns; i++)
+        if (tn[i].note == 57u)
+            k = near_(tn[i].off - tn[i].t, 0.375);
+    check("a tie holds its note, on the sequence's clock; each note begins once", ok && k);
+    melody();
+    cur.v[V_REL] = 56;
+    cur.v[V_ATT] = 40;
+    cur.x[X_TSRC] = cur.x[X_TON] = 1;
+    cur.x[X_TCHANGE] = 0;
+    press(B_PLAY);
+    listen(5.6);
+    for (i = 0, k = 0; i < tns; i++)
+        if (tn[i].note == 57u)
+            k = near_(tn[i].t, 3 * 0.704) && near_(tn[i].off - tn[i].t, 0.704 + 0.064);
+    check("... and with steps of the envelope's length", k);
+
+    for (k = 0; k < 3u; k++) {                          /* KEEP, always changing */
+        melody();
+        cur.x[X_TSRC] = cur.x[X_TON] = 1;
+        cur.x[X_TSTEP] = STEP_TEMPO;
+        cur.x[X_TCHANGE] = 100;
+        cur.x[X_TKEEP] = (int16_t)k;
+        cur.x[X_TSPAN] = 1;
+        press(B_PLAY);
+        hear(400);
+        for (i = 0, own = 1, rhythm = 0, n[k] = 0; i < hears; i++) {
+            uint32_t j, w = cur.step[i % 8u].type == ST_NOTE;
+            rhythm += (heard[i].n != 0u) == w;
+            n[k] += as_written(i, i % 8u) != 0;
+            for (j = 0; j < heard[i].n; j++) {
+                uint8_t x = heard[i].note[j];
+                own &= x == 48u || x == 52u || x == 55u || x == 57u || x == 62u || i % 8u == 1u || k != 1u;
+            }
+        }
+        if (k == KEEP_RHYTHM)
+            check("KEEP RHYTHM: the written rhythm, the notes others of the written ones", rhythm == hears && own && n[k] > 150u && n[k] < 260u);
+        else if (k == KEEP_PITCH) {
+            uint32_t j, bad = 0;
+            for (i = 0; i < hears; i++)
+                for (j = 0; j < heard[i].n && cur.step[i % 8u].type == ST_NOTE; j++)
+                    bad += !as_written(i, i % 8u);
+            check("KEEP PITCH: the written notes, sounding or not", !bad && rhythm > 120u && rhythm < 280u);
+        } else
+            check("KEEP FREE: both change", rhythm > 120u && rhythm < 320u && n[k] < 160u);
+    }
+    ok = 1;
+    for (k = 0; k < 2u; k++) {                          /* GRAVITY */
+        melody();
+        cur.x[X_TSRC] = cur.x[X_TON] = 1;
+        cur.x[X_TSTEP] = STEP_TEMPO;
+        cur.x[X_TCHANGE] = 100;
+        cur.x[X_TGRAV] = k ? 50 : 100;
+        press(B_PLAY);
+        hear(400);
+        for (i = 0, n[k] = 0; i < hears; i++)
+            n[k] += as_written(i, i % 8u) != 0;
+    }
+    check("GRAVITY 100: always as written; 50: half the time and a little more", n[0] == 400u && n[1] > 200u && n[1] < 310u);
+    go(PG_SOURCE);
+    shot("source_changed");
+    go(PG_TURING);
+    shot("source_turing");
+    press(B_PLAY);
+    host_render(buf, 1024);
+    cur.x[X_TCHANGE] = 0;
+    cur.x[X_TGRAV] = 0;
+    press(B_PLAY);
+    hear(8);
+    for (i = 0, ok = 1; i < 8u; i++)
+        ok &= as_written(i, i);
+    check("PLAY: from the melody as written again", ok);
+
+    for (k = 0; k < 3u; k++) {                          /* CHANCE, also without SOURCE */
+        static const int16_t C[3] = {0, 30, 100};
+        fresh();
+        snappy();
+        cur.v[V_TEMPO] = 240;
+        cur.x[X_TSTEP] = k == 1u ? 0 : STEP_TEMPO;
+        cur.x[X_TCHANCE] = C[k];
+        press(B_PLAY);
+        hear(300);
+        for (i = 0, n[k] = 0; i < hears; i++)
+            n[k] += heard[i].n != 0u;
+    }
+    check("CHANCE 0, 30, 100 %: none, a third, every step", n[0] == 0u && n[1] > 60u && n[1] < 125u && n[2] == 300u);
+    fresh();                                            /* nothing written */
+    cur.x[X_TSRC] = 1;
+    press(B_PLAY);
+    listen(3.0);
+    go(PG_SOURCE);
+    shot("source_empty");
+    check("SOURCE with no sequence: TURING's own phrase", tns == 5u);
+
+    melody();                                           /* written into while it plays */
+    cur.x[X_TON] = 0;
+    go(PG_SOURCE);
+    turn(EN_K1, 1);
+    press(B_SEQ);
+    go(PG_SEQ);
+    press(B_REC);
+    key(7);
+    check("a step written with SOURCE on: TURING stays and takes it", cur.x[X_TON] == 1 && cur.step[0].note[0] == 60u);
+    press(B_SAVE);
+    press(B_SAVE);
+    power_cycle();
+    check("SAVE keeps SOURCE", cur.x[X_TSRC] && cur.x[X_TON] && cur.x[X_TSTEP] == STEP_TEMPO && cur.x[X_TCHANCE] == 100);
+    ok = 1;
+    for (k = 0; k < 20u; k++) {                         /* everything turned while it plays: no note off the keyboard, no hang */
+        melody();
+        for (i = 0; i < 8u; i++)
+            cur.step[i].note[0] = (uint8_t)(i & 1u ? 127u : 0u);
+        snd.oct = (int8_t)(k % 7u) - 3;
+        cur.x[X_TSRC] = cur.x[X_TON] = 1;
+        cur.x[X_TCHANGE] = 100;
+        cur.x[X_TSPAN] = 4;
+        press(B_PLAY);
+        for (i = 0; i < 40u; i++) {
+            uint32_t j;
+            cur.x[X_TSTEP] = (int16_t)(i * 7u % 34u);
+            cur.x[X_TLENGTH] = (int16_t)(1u + i * 5u % 16u);
+            cur.x[X_TKEEP] = (int16_t)(i % 3u);
+            if (i % 9u == 8u)
+                memset(cur.step, 0, sizeof cur.step);
+            host_render(buf, 2048);
+            for (j = 0; j < NVOICE; j++)
+                ok &= snd.v[j].note < 128u;
+        }
+    }
+    check("any setting turned while it plays: notes stay on the keyboard", ok);
+    {
+        preset_t p;                                     /* a preset stored by 0.6 */
+        fresh();
+        preset_default(&p, 0);
+        p.version = 4;
+        p.x[X_PRANGE] = 81;
+        for (i = X_TSRC; i < X_MAX; i++)
+            p.x[i] = 0;
+        store_save(6, APP_ID, &p, sizeof p);
+        preset_load(6);
+        check("a preset saved by 0.6: PLACES kept, every step sounds", cur.x[X_PRANGE] == 81 && cur.x[X_TCHANCE] == 100 && !cur.x[X_TSRC]);
+    }
+}
+
+static void tide_test(void)
+{
+    uint32_t c, i, turns[3] = {0}, t, pairs = 0;
+    int32_t lo[3] = {99999, 99999, 99999}, hi[3] = {-99999, -99999, -99999}, was[3] = {0}, jump = 0, side[3] = {0};
+    int ok = 1;
+    fresh();
+    cur.x[X_DSPEED] = 0;                                /* the fastest: 15 s a turn for FILTER */
+    for (i = 0; i < 1378u * 3600u; i++) {               /* an hour */
+        tide_tick();
+        for (c = 0; c < 3u; c++) {
+            int32_t o = tide.out[c];
+            lo[c] = o < lo[c] ? o : lo[c];
+            hi[c] = o > hi[c] ? o : hi[c];
+            if (i)
+                jump = abs(o - was[c]) > jump ? abs(o - was[c]) : jump;
+            was[c] = o;
+            if (o > 6000 && side[c] <= 0) {             /* up through the middle */
+                side[c] = 1;
+                turns[c]++;
+            } else if (o < -6000)
+                side[c] = -1;
+        }
+    }
+    for (c = 0; c < 3u; c++)
+        ok &= lo[c] < -24000 && hi[c] > 24000;
+    printf("  TIDE: %d..%d %d..%d %d..%d, turns %u %u %u an hour, steps of %d at most\n", lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], turns[0], turns[1], turns[2], jump);
+    check("TIDE: an hour: each goes nearly all the way, both ways", ok);
+    check("... each at its own pace, in no step above 1 %", turns[2] > turns[0] && turns[0] > turns[1] && turns[0] > 120u && turns[0] < 280u && jump < 330);
+    cur.x[X_DSPEED] = 56;                               /* 32 min */
+    t = (uint32_t)tide.x[0];
+    for (i = 0; i < 1378u * 60u; i++)
+        tide_tick();
+    check("SPEED at its slowest: still moving", (uint32_t)tide.x[0] != t);
+    for (i = 0; i < 2000000u; i++)                      /* 300 turns, a week at the slowest: it never leaves, never stops */
+        for (c = 0; c < 3u; c++) {
+            tide_step(c);
+            pairs += abs(tide.x[c]) > 3 * TD_ONE;
+        }
+    for (c = 0, t = (uint32_t)tide.x[0], i = 0; i < 7000u; i++) {
+        tide_step(0);
+        c |= abs(tide.x[0] - (int32_t)t) > TD_ONE;
+    }
+    check("... for a week: never out of its range, never at rest", pairs == 0u && c);
+
+    fresh();
+    tide.out[0] = tide.out[1] = tide.out[2] = 32767;
+    check("depth 0: nothing moves", tide_to(0) == 0 && tide_to(1) == 0 && tide_to(2) == 0);
+    snappy();                                           /* each reaches what it says */
+    cur.v[V_CUTOFF] = 50;
+    cur.v[V_START] = 50;
+    cur.v[V_LOOP] = 20;
+    cur.x[X_DFILTER] = cur.x[X_DPLACE] = 50;
+    snd.cut_set = 0;
+    filter_set();
+    c = (uint32_t)snd.cut;
+    {
+        voice_t v;
+        uint32_t up;
+        memset(&v, 0, sizeof v);
+        voice_region(&v);
+        up = v.start;
+        tide.out[0] = tide.out[1] = -32767;
+        snd.cut_set = 0;
+        filter_set();
+        voice_region(&v);
+        check("FILTER and PLACE at 50 %: a quarter of the way each way", abs((int32_t)c - 75 * 256) < 30 && abs(snd.cut - 25 * 256) < 30 &&
+              abs((int32_t)up - (int32_t)(smp(0)->len / 4u * 3u)) < 40 && abs((int32_t)v.start - (int32_t)(smp(0)->len / 4u)) < 40);
+    }
+    cur.v[V_MODE] = MODE_GRAIN;
+    cur.v[V_GSIZE] = 26;
+    cur.v[V_GDENS] = 16;
+    cur.x[X_DGRAIN] = 100;
+    tide.out[2] = 32767;
+    c = (uint32_t)(grain_val(V_GSIZE, LT_SIZE) * 100 + grain_val(V_GDENS, LT_DENS));
+    tide.out[2] = -32767;
+    check("GRAINS: size and density together; spread and scan stay", c >= 5131u && grain_val(V_GSIZE, LT_SIZE) <= 1 && grain_val(V_GDENS, LT_DENS) <= 1 &&
+          grain_val(V_GSPREAD, LT_SPREAD) == cur.v[V_GSPREAD] && grain_val(V_GSCAN, LT_SCAN) == cur.v[V_GSCAN]);
+    cur.x[X_DSPEED] = 0;                                /* the screen follows, seldom */
+    go(PG_TIDE);
+    turn(EN_K2, 20);
+    for (c = 0, i = 0; i < 125u; i++) {
+        host_render(buf, 704);
+        host_frame();
+        c += host_blits != 0u;
+    }
+    check("the TIDE page moves, a few times a second", c >= 3u && c <= 20u);
+    shot("tide");
+    fresh();
+    go(PG_TIDE);
+    turn(EN_K4, 30);
+    shot("tide_grains");
 }
 
 int main(void)
@@ -1761,6 +2572,10 @@ int main(void)
     lfo_curve();
     grain_lfo();
     resample();
+    turing();
+    places();
+    source();
+    tide_test();
     puts(failed ? "APP TEST FAILED" : "app test passed");
     return failed ? 1 : 0;
 }

@@ -78,7 +78,7 @@ sequencer clock, render the voices. Rules:
 
 ## LEDs
 
-`fm1_led_key(id, on)`: ids 0..13 the buttons by matrix id (`panel.btn[B_x]`), 14..40 the note keys. The HAL also has
+`fm1_led_key(id, on)`, and `fm1_led_dim_key(id, on)` for the dim glow: ids 0..13 the buttons by matrix id (`panel.btn[B_x]`), 14..40 the note keys. The HAL also has
 a dim glow, a breathing level and a mid level per LED (`fm1_led_dim[]`, `fm1_led_breath[]`, `fm1_led_mid[]` per scan
 column, `fm1_led_dim_level`) and a power-on sweep (`fm1_led_anim_start`, hal/fm1_led_anim.h); Felucca's
 `ui_input.c ui_leds` shows how they combine. Set the LEDs every frame from the app's state.
@@ -148,7 +148,7 @@ ISR's worst time, late halves, boots, the main loop's last stage across resets. 
 
 - OCT− + OCT+ held 5 s: UBOOT. SysEx `F0 22 24 35 7D F7` (UBOOT) and `F0 22 24 35 7F F7` (upgrade), the
   M-UPGRADE frames.
-- The update entry and loader, the boot guard, the package identity `FM-1_900`, the USB product name: see SKILL.md.
+- The update entry and loader, the boot guard, the package identity `FM-1_43383…`, the USB product name: see SKILL.md.
 - Interrupts: ALNK0 (audio, priority 3) and TIMER5 (scan + USB, priority 4). An app needing another timer adds it
   in the HAL (`hal/fm1_timer.h`) at a lower priority.
 - `.noinit`: `bootguard`, `fm1_crash`, `panel`, `felucca_dbg`. An app's own `.noinit` data must check a magic.
