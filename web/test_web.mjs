@@ -13,7 +13,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { logicalImage, productOf } from "./fm1pkg.js";
-import { Updater, pack7, unpack7 } from "./fm1ota.js";
+import { Updater, installProgress, pack7, unpack7 } from "./fm1ota.js";
 
 let failed = 0;
 const ok = (cond, what) => { console.log(`${what.padEnd(64)} ${cond ? "ok" : "FAIL"}`); if (!cond) failed++; };
@@ -104,6 +104,20 @@ async function updater() {
   const got = await new Updater(dev.access).install(image, "FM-1_433830300", (k) => steps.push(k));
   ok(got === "FM-1_433830300" && dev.bad === 0 && steps.includes("write") && steps.at(-1) === "done",
     `fm1ota.js: install: running firmware -> loader -> new firmware (${dev.served} reads)`);
+
+  {                                              // the bar: two passes of our loader, one of the official, a resume
+    const size = 594432, run = (passes, from) => {
+      const p = installProgress(size, passes), out = [p("start"), p("verify", 18, 0), p("loader")];
+      for (let k = 0, n = 0; k < passes; k++) for (let a = k ? 0 : from; a < size; a += 512) out.push(p("write", ++n, a));
+      return [...out, p("reboot"), p("done")];
+    };
+    for (const [passes, from] of [[2, 0], [1, 0], [2, 300032]]) {
+      const o = run(passes, from), w = o.filter((x) => x.stage === "write"), c = o.filter((x) => x.stage === "check");
+      ok(o.every((x, i) => !i || x.pct >= o[i - 1].pct) && o.at(-1).pct === 100 && w.at(-1).pct > 98 && w.at(-1).pct <= 99 &&
+         (passes === 2 ? c.length > 500 && w[0].pct < 52 && c.at(-1).pct < 51 : !c.length && w[0].pct < 3),
+        `installer: the bar only rises, and fills with the last block (${passes} pass${passes > 1 ? "es" : ""}${from ? ", resumed" : ""})`);
+    }
+  }
 
   const dev2 = new FakeFM1(image, { unplugAfter: 3 });
   dev2.boot("ota-FM-1_900", "Felucca Update");

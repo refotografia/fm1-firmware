@@ -108,6 +108,26 @@ async function handshake(link, tries = 3) {
   return null;
 }
 
+// What the steps of an install mean for a progress bar: (step, n, addr) -> { stage, pct }. This firmware's loader reads
+// the whole package twice (passes 2): it checks all of it, then writes it; the official one once. Each pass goes up
+// through the file, so the place in it is the progress, wherever a resumed write begins.
+export function installProgress(size, passes) {
+  let pass = 0, last = -1, pct = 0;
+  return (step, n, addr) => {
+    let stage = step;
+    if (step === "verify") pct = Math.min(2, n / 10);
+    if (step === "write") {
+      if (addr < last - size / 2) pass++;
+      last = addr;
+      if (passes > 1 && pass === 0) stage = "check";
+      pct = Math.max(pct, 2 + 97 * (Math.min(pass, passes - 1) + addr / size) / passes);
+    }
+    if (step === "reboot") pct = 99;
+    if (step === "done") pct = 100;
+    return { stage, pct };
+  };
+}
+
 export class Updater {
   constructor(access, log) {
     this.access = access;
@@ -180,7 +200,7 @@ export class Updater {
     step("start", dev.id.text);
     dev.link.send(UPGRADE);
     await sleep(2000);
-    const s1 = await this.serve(dev.link, image, 0xE0000000, 8000, (n) => step("verify", n));
+    const s1 = await this.serve(dev.link, image, 0xE0000000, 8000, (n, addr) => step("verify", n, addr));
     dev.link.close();
     if (!s1.finished) throw fail(s1.lost ? "lost" : "stopped", `the device ${s1.lost ? "was disconnected" : "stopped"} after ${s1.served} requests: nothing was written`);
     step("loader");
@@ -203,7 +223,7 @@ export class Updater {
   async write(ota, image, step) {
     ota.link.send(UPGRADE);
     await sleep(2000);
-    const s2 = await this.serve(ota.link, image, 0xF0000000, 180000, (n) => step("write", n));
+    const s2 = await this.serve(ota.link, image, 0xF0000000, 180000, (n, addr) => step("write", n, addr));
     ota.link.close();
     return s2;
   }
