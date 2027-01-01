@@ -75,6 +75,7 @@ static void notes_kept(void)
             }
         }
         ok &= cur.x[X_PON] == (NOTES[i].n == 18u);      /* PLACES: in P18 alone */
+        ok &= cur.x[X_SSPREAD] == (NOTES[i].n == 1u || NOTES[i].n == 18u ? 35 : 0);    /* SPREAD: in P01 and P18 */
         check("as noted on the unit", NOTES[i].n, ok);
     }
     {

@@ -15,6 +15,7 @@ An eight-voice texture and drone sampler for the **M-VAVE FM-1** pocket synthesi
 - GRAIN mode: each voice a cloud of short pieces, frozen or moving through the sound at its own speed
 - Resampling: records what it plays as a new sound (in RAM, lost at power-off)
 - Filter, envelope, an LFO that also reaches the grains, stereo chorus, scales
+- Each note at its own place between left and right, still or swaying with the LFO (from 1.1)
 - Plays by itself: TURING, a phrase that slowly becomes another, each note as long as the preset's envelope; PLACES, the same for where in the recording it reads; TIDE, three movements of minutes for the filter, the place in the recording and the grains
 - SOURCE: your own 16 steps as TURING's seed, drifting away and pulled back by GRAVITY
 - A 16-step sequencer with chords and ties, 32 presets (20 to start from), MIDI in over USB and TRS

@@ -10,7 +10,7 @@
 #endif
 #define APP_SHORT "fft"          /* where the whole name does not fit */
 #ifndef APP_VERSION
-#define APP_VERSION "v1.0"       /* build.py --release X.Y; the package identity follows it */
+#define APP_VERSION "v1.1"       /* build.py --release X.Y; the package identity follows it */
 #endif
 #define APP_ID 0x3876C6BFu       /* this app's records in the store (store.c): every app its own */
 
@@ -91,7 +91,8 @@ static void app_buttons(uint32_t pressed)
                     : p == PG_HOME && ui.page == p && cur.v[V_MODE] == MODE_GRAIN ? PG_GRAIN     /* HOME again: the grains */
                     : p == PG_SEQ ? (ui.page == PG_TURING ? PG_PLACES : ui.page == PG_PLACES ? PG_SEQ : ui.page == PG_SEQ ? PG_SOURCE : ui.page == PG_SOURCE ? PG_HOME : PG_TURING)
                     : p == PG_LFO && ui.page == PG_LFO ? PG_TIDE
-                    : ui.page == p || (p == PG_LFO && ui.page == PG_TIDE) ? PG_HOME : p);
+                    : p == PG_FX && ui.page == PG_FX ? PG_STEREO
+                    : ui.page == p || (p == PG_LFO && ui.page == PG_TIDE) || (p == PG_FX && ui.page == PG_STEREO) ? PG_HOME : p);
     if (pressed & panel_mask(B_ARP))
         snd.hold ^= 1u;
     if (pressed & panel_mask(B_PLAY))

@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Guilherme Maranhão */
 /* The screens (main loop). Four strips, each drawn only when its signature changes: the header (preset, sample, HOLD
  * PLAY REC), the middle (what the page shapes), the play position under the waveform, the four knobs. */
-enum { PG_HOME, PG_FX, PG_ENV, PG_LFO, PG_EDIT, PG_SCL, PG_GLO, PG_SEQ, PG_SAVE, PG_GRAIN, PG_RSMP, PG_TURING, PG_TIDE, PG_PLACES, PG_SOURCE, NPAGE };
+enum { PG_HOME, PG_FX, PG_ENV, PG_LFO, PG_EDIT, PG_SCL, PG_GLO, PG_SEQ, PG_SAVE, PG_GRAIN, PG_RSMP, PG_TURING, PG_TIDE, PG_PLACES, PG_SOURCE, PG_STEREO, NPAGE };
 #define NONE 255u
 #define X 64u                                    /* in PAGE: X + X_* (data.c) */
 #define SPLASH_MS 1000u
@@ -29,6 +29,7 @@ static const struct { const char *name; uint8_t btn, v[4]; } PAGE[NPAGE] = {   /
     [PG_SOURCE] = {"SOURCE", B_SEQ, {X + X_TSRC, X + X_TKEEP, X + X_TGRAV, X + X_TCHANCE}},
     [PG_PLACES] = {"PLACES", B_SEQ, {X + X_PSTEP, X + X_PCHANGE, X + X_PLENGTH, X + X_PRANGE}},
     [PG_TIDE] = {"TIDE", B_LFO, {X + X_DSPEED, X + X_DFILTER, X + X_DPLACE, X + X_DGRAIN}},      /* LFO again */
+    [PG_STEREO] = {"STEREO", B_FX, {X + X_SSPREAD, NONE, NONE, NONE}},           /* FX again */
     [PG_SAVE] = {"SAVE", B_SAVE, {NONE, NONE, NONE, NONE}},
 };
 
@@ -38,6 +39,8 @@ static struct {
     uint32_t t0, sig[4];
     uint32_t row_ms, row;                        /* TURING, PLACES: when the one that plays was read; its number, 0: stopped */
     uint32_t tide_ms, tide;                      /* TIDE: when its marks were read; their places, 8 bits each */
+    uint32_t pan_ms;                             /* STEREO: when the voices were read; each one's x, 0: silent */
+    uint8_t pan[NVOICE];
     uint32_t load_ms, load;                      /* GLOBAL: the audio's load %, voices << 8, shed << 16 */
 } ui;
 
@@ -321,6 +324,32 @@ static void draw_tide(void)                      /* three lines, as wide as thei
     }
 }
 
+static void pan_read(void)                       /* eight times a second */
+{
+    uint32_t i;
+    if (fm1_ms - ui.pan_ms < 125u)
+        return;
+    ui.pan_ms = fm1_ms;
+    for (i = 0; i < NVOICE; i++)
+        ui.pan[i] = snd.v[i].on ? (uint8_t)(120 + snd.v[i].pan * 96 / PAN_MOST) : 0u;
+}
+
+static void draw_pan(void)                       /* as far as SPREAD reaches, and a mark for each voice where it is */
+{
+    int32_t w = cur.x[X_SSPREAD] * 96 / 100;
+    uint32_t i;
+    cv_text(6, 97, &AF_M, "L", T_MID);
+    cv_text_r(234, 97, &AF_M, "R", T_MID, T_BG);
+    cv_rect(120, 20, 1, 72, T_LINE);
+    for (i = 0; i < NVOICE; i++) {
+        int32_t y = 22 + (int32_t)i * 9;
+        cv_rect(120 - w, y + 2, 2 * w + 1, 1, T_TINT);
+        if (ui.pan[i])
+            cv_rrect(ui.pan[i] - 7, y - 1, 15, 7, 3, i == snd.newest ? T_ACCENT : T_THEME, T_BG);
+    }
+    cv_text_in(40, 97, 160, &AF_S, cur.v[V_LTARGET] == LT_PAN && cur.v[V_LDEPTH] ? "MOVED BY THE LFO" : w ? "EACH NOTE ITS PLACE" : "ALL IN THE MIDDLE", T_MID, T_BG);
+}
+
 static void draw_resample(void)
 {
     static const char *const LEN[3] = {"0.25", "0.50", "1.00"};
@@ -395,7 +424,7 @@ static void draw_mid(void)
         break;
     case PG_ENV: draw_env(); break;
     case PG_LFO:
-        if (cur.v[V_LTARGET] >= LT_SIZE && cur.v[V_MODE] != MODE_GRAIN)
+        if (cur.v[V_LTARGET] >= LT_SIZE && cur.v[V_LTARGET] <= LT_SCAN && cur.v[V_MODE] != MODE_GRAIN)
             cv_text_r(234, 0, &AF_S, "ONLY IN GRAIN MODE", T_REC, T_BG);
         draw_lfo();
         break;
@@ -432,6 +461,7 @@ static void draw_mid(void)
             cv_text_r(234, 0, &AF_S, "GRAINS: IN GRAIN MODE", T_REC, T_BG);
         draw_tide();
         break;
+    case PG_STEREO: draw_pan(); break;
     case PG_SAVE: draw_save(); break;
     }
     cv_blit(0, MID_Y);
@@ -532,6 +562,10 @@ static void ui_draw(void)
     if (ui.page == PG_TIDE) {
         tide_read();
         s[1] = sig_add(s[1], ui.tide);
+    }
+    if (ui.page == PG_STEREO) {
+        pan_read();
+        s[1] = sig_add(sig_mem(s[1], ui.pan, sizeof ui.pan), snd.newest);
     }
     if (ui.page == PG_TURING || ui.page == PG_PLACES || ui.page == PG_SOURCE) {
         row_read(ui.page);

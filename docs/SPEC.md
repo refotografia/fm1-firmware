@@ -16,7 +16,8 @@ The recordings are the author's own WAV files. The FM-1 has no audio input: fft 
 | OCT- / OCT+ | Octave down / up, -3..+3. Lit while the octave is moved. Both held 5 s is the platform's recovery gesture and stays so |
 | ARP | HOLD on / off (the FM-1 has no key printed HOLD). On: released notes go on sounding, pressing a latched key again releases it. Off: all latched notes release |
 | HOME | Texture page; from any page. Pressed again in GRAIN mode: the GRAINS page, and back |
-| FX, ENV, EDIT, SCL, GLO | Their pages; pressed again: back to HOME |
+| FX | The CHORUS page; again: STEREO; again: back to HOME |
+| ENV, EDIT, SCL, GLO | Their pages; pressed again: back to HOME |
 | LFO | The LFO page; again: TIDE; again: back to HOME |
 | SEQ | The TURING page; again: PLACES; again: SEQUENCE; again: SOURCE; again: back to HOME |
 | PLAY | Start / stop, on any page: TURING when it is on, else the sequence; PLACES, when it is on, with either |
@@ -34,8 +35,9 @@ The recordings are the author's own WAV files. The FM-1 has no audio input: fft 
 | GRAINS | Size | Spread | Density | Scan |
 | RESAMPLE | Length: 0.25, 0.5, 1 s | - | - | - |
 | FX | Chorus rate | Chorus depth | Chorus amount | Stereo width |
+| STEREO | Spread, 0..100 % | - | - | - |
 | ENV | Attack | Decay | Sustain | Release |
-| LFO | Rate | Depth | Shape: sine, triangle, random | Target: start, filter, pitch, level; in GRAIN mode also size, density, spread, scan |
+| LFO | Rate | Depth | Shape: sine, triangle, random | Target: start, filter, pitch, level, pan; in GRAIN mode also size, density, spread, scan |
 | TIDE | Speed, a turn: 15 s..32 min | Filter depth | Place depth | Grains depth |
 | EDIT | Tune, semitones | Fine tune | Filter resonance | Preset level |
 | SCL | Scale: chromatic, major, minor, pentatonic, whole tone | Root | - | - |
@@ -69,6 +71,10 @@ read and a mark for each grain of the newest voice.
 A drawing of what the page shapes in place of the waveform: the envelope's curve, the LFO's curve (tighter as RATE rises: half
 a wave to twelve across the screen, not to scale), the filter's curve,
 the scale's notes. FX and GLO show larger values; GLO also the audio load, the short name (fft) and the version.
+
+### STEREO
+A line for each of the 8 voices, as wide as SPREAD lets them go, and a mark where each one that sounds is now, the newest in the
+accent (at most eight times a second).
 
 ### TIDE
 A line for each of the three, as wide as its depth, with a mark where it is now (four times a second).
@@ -131,6 +137,11 @@ The name fm1-firmware-thing on two lines and the version, all in the large font,
   about how long one turn of the filter's takes; the place's is slower (13/8), the grains' faster (5/8). Each has its depth,
   0 in every preset until turned up: FILTER up to half the dial each way, PLACE the start up to half the sample each way,
   GRAINS the size and the density together (crumbs to a stream), up to half their dials, only in GRAIN mode. They add to the LFO.
+- Stereo: a note begins at its own place, one side and the other in turn, at a distance drawn between 35 and 100 % of what SPREAD
+  allows, and stays there. SPREAD 30, 50, 100 %: up to 4, 6 and 15 dB between the sides, so nothing is ever on one side
+  alone; below C3 (with TUNE) less and less, a quarter from C1 down. The LFO's PAN moves the voices around their places, those of one
+  side against those of the other, as far as 15 dB at DEPTH 100 %. Both sides together are what they are at SPREAD 0, so nothing is lost
+  in mono; a resampled sound is mono. The chorus takes the mix as it is in the middle, its dry part keeps the places.
 - Effect: stereo chorus on the mix, two taps swept against each other around 12 ms; at most half wet; the sweep narrows
   at high rates so the detuning stays below 3 %. No other effects.
 - Scale: the keys (and step entry) give the scale note at or just below the key; MIDI notes play as sent.
@@ -172,12 +183,13 @@ The name fm1-firmware-thing on two lines and the version, all in the large font,
 
 - 32 presets, one store record each (slots 0..31): sample, loop mode, every page value but GLO's, the pattern, the tempo,
   the phrase, the places. Presets saved before 0.5 are kept: those with a pattern play it, the others get TURING.
+  Presets saved before 1.1 have SPREAD 0 and sound as they did.
 - Settings (slot 32): GLO values, the last preset. Slots 33..35 stay free.
 - Written only on SAVE, with the sound faded out for about 50 ms. Unsaved edits are lost at power-off and when another
   preset is loaded; a mark beside the preset number shows unsaved edits.
 - Sample identities are stable ids, never reused. A preset whose sample is missing loads the first one and says so.
 - Empty slots 1..20 load a factory preset (firmware/app/factory.c: page values, a pattern, TURING's STEP, CHANGE, LENGTH and
-  SPAN, in P18 also PLACES, on; tuned by ear on the unit in 0.8 and 1.0), the others the plain defaults. A stored preset takes
+  SPAN, in P18 also PLACES, on; tuned by ear on the unit in 0.8 and 1.0; SPREAD 35 % in P01 and P18), the others the plain defaults. A stored preset takes
   its slot over for good: the factory one cannot be brought back on the unit.
 
 ## MIDI
@@ -204,7 +216,7 @@ samples in one preset.
 4. Done: chorus and LFO; scales.
 5. Done: the sequencer.
 6. Done: the GRAIN mode; resampling.
-7. Done: TURING and TIDE (0.5), PLACES (0.6), SOURCE (0.7). The factory presets tuned from use on the unit (0.8, 1.0).
+7. Done: TURING and TIDE (0.5), PLACES (0.6), SOURCE (0.7), STEREO and the LFO's PAN (1.1, not yet on a unit). The factory presets tuned from use on the unit (0.8, 1.0).
    1.0 on the unit: installed over 0.8, to the official V15 and back, to another firmware and back.
 8. First install done (0.2, 2026-12-31, a unit with UCUN flash, recovery hardware proven first): starts, sounds good,
    the screens work. Saving, MIDI over USB and resuming an install whose cable was pulled (0.7 over 0.7: nothing to erase) work, and so does

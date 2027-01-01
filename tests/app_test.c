@@ -106,8 +106,8 @@ static void power_cycle(void)                           /* the app's RAM gone, t
 /* ---------------------------------------------------------------- screens --- */
 static void screen(void)
 {
-    static const uint8_t PG[12] = {PG_HOME, PG_FX, PG_ENV, PG_LFO, PG_EDIT, PG_SCL, PG_GLO, PG_SEQ, PG_TURING, PG_TIDE, PG_PLACES, PG_SOURCE};
-    static const char *const PN[12] = {"home", "fx", "env", "lfo", "edit", "scl", "glo", "seq", "turing", "tide", "places", "source"};
+    static const uint8_t PG[13] = {PG_HOME, PG_FX, PG_ENV, PG_LFO, PG_EDIT, PG_SCL, PG_GLO, PG_SEQ, PG_TURING, PG_TIDE, PG_PLACES, PG_SOURCE, PG_STEREO};
+    static const char *const PN[13] = {"home", "fx", "env", "lfo", "edit", "scl", "glo", "seq", "turing", "tide", "places", "source", "stereo"};
     uint32_t i, k;
     int all = 1;
     const char *c = APP_NAME APP_VERSION;
@@ -129,7 +129,7 @@ static void screen(void)
     host_frame();
     check("app_redraw: every strip drawn again", ink_rows(0, 26) > 5u && ink_rows(28, 148) > 40u && ink_rows(164, 234) > 40u);
 
-    for (i = 0; i < 12u; i++) {
+    for (i = 0; i < 13u; i++) {
         if (i)
             go(PG[i]);
         check(PN[i], ui.page == PG[i] && ink_rows(28, 148) > 10u && host_led[panel.btn[PAGE[PG[i]].btn]]);
@@ -169,13 +169,19 @@ static void screen(void)
     k &= ui.page == PG_TIDE;
     press(B_LFO);
     check("LFO: LFO, TIDE, HOME", k && ui.page == PG_HOME);
+    press(B_FX);
+    k = ui.page == PG_FX;
+    press(B_FX);
+    k &= ui.page == PG_STEREO;
+    press(B_FX);
+    check("FX: CHORUS, STEREO, HOME", k && ui.page == PG_HOME);
     go(PG_SEQ);
     press(B_LFO);
     press(B_SEQ);
     check("from another page: the first one again", ui.page == PG_TURING);
     press(B_HOME);
 
-    for (i = 0; i < 12u; i++) {                          /* the widest values: every list entry, both ends */
+    for (i = 0; i < 13u; i++) {                          /* the widest values: every list entry, both ends */
         int32_t e;
         ui.page = PG_HOME;
         if (i)
@@ -1399,6 +1405,232 @@ static void lfo_curve(void)
     check("... slow: half a wave; fast: twelve", n[0] <= 1u && n[1] >= 5u && n[1] <= 11u && n[2] >= 22u && n[2] <= 25u);
 }
 
+static double side_db(uint32_t frames)                  /* how much louder the right side is than the left */
+{
+    double l = 1e-9, r = 1e-9;
+    uint32_t i;
+    for (i = 0; i < frames; i++) {
+        l += pow(buf[2u * i], 2);
+        r += pow(buf[2u * i + 1u], 2);
+    }
+    return 10 * log10(r / l);
+}
+
+static void tap(uint32_t note)                          /* one note, heard alone; buf holds it */
+{
+    quiet();
+    host_midi(0x90, note, 100);
+    host_render(buf, 2048);
+    host_render(buf, 8192);
+    host_midi(0x80, note, 0);
+}
+
+static int32_t side_step(const int32_t *b, uint32_t frames)      /* max_step of right minus left */
+{
+    int32_t m = 0, d;
+    uint32_t i;
+    for (i = 1; i < frames; i++) {
+        d = abs(b[2u * i + 1u] - b[2u * i] - b[2u * i - 1u] + b[2u * i - 2u]);
+        m = d > m ? d : m;
+    }
+    return m;
+}
+
+static void stereo(void)
+{
+    static int32_t was[2 * 44032];
+    static const int16_t SP[3] = {30, 50, 100};
+    static const double DB[3] = {3.7, 6.3, 15.1};
+    double d, far, near, last, low;
+    int32_t base, m = 0, lo, hi, a, b;
+    uint32_t i, k;
+    int ok, both;
+    fresh();
+    snappy();
+    for (i = 0; i < 3u; i++) {                          /* 24 notes one by one */
+        cur.x[X_SSPREAD] = SP[i];
+        for (far = 0, near = 99, last = 0, ok = 1, k = 0; k < 24u; k++) {
+            tap(60);
+            d = side_db(8192);
+            ok &= last * d <= 0;                        /* the sides in turn */
+            last = d;
+            far = fabs(d) > far ? fabs(d) : far;
+            near = fabs(d) < near ? fabs(d) : near;
+        }
+        printf("  SPREAD %d: %.1f .. %.1f dB\n", SP[i], near, far);
+        check("SPREAD: note by note the other side, near and far, as far as it says", ok && far > DB[i] * 0.8 && far < DB[i] + 0.2 && near > DB[i] * 0.25 && near < DB[i] * 0.6);
+    }
+    for (low = 0, k = 0; k < 12u; k++) {
+        tap(24);
+        low = fabs(side_db(8192)) > low ? fabs(side_db(8192)) : low;
+    }
+    check("low notes stay near the middle", low > 1 && low < 4);
+    for (k = 0; k < 2u; k++) {                          /* the two sides together: the same, whatever SPREAD (and chorus) */
+        fresh();
+        snappy();
+        cur.v[V_CHORUS] = 60;
+        cur.x[X_SSPREAD] = k ? 100 : 0;
+        app_audio_stop();                               /* (the chorus's line empty both times) */
+        host_render(buf, CTL);
+        for (i = 0; i < 4u; i++)
+            host_midi(0x90, 48 + 7 * i, 100);
+        host_render(k ? buf : was, 44032);
+    }
+    for (a = 0, i = 0; i < 44032u; i++) {
+        b = abs(buf[2u * i] + buf[2u * i + 1u] - was[2u * i] - was[2u * i + 1u]);
+        a = b > a ? b : a;
+    }
+    printf("  in mono: %d of 32767 off at most, peak %d\n", a, peak(was, 44032));
+    check("in mono it is what it was", a <= 4 && side_rms(44032) > 50);
+    quiet();
+    cur.v[V_CHORUS] = 0;
+    for (k = 0; k < 8u; k++)
+        host_midi(0x90, 48 + k, 100);
+    host_render(buf, CTL);
+    for (a = b = 0, ok = 1, k = 0; k < NVOICE; k++) {
+        a += snd.v[k].pan > 0;
+        b += snd.v[k].pan;
+        ok &= snd.v[k].pan != 0;
+    }
+    check("a chord of eight: four on each side", ok && a == 4 && abs(b) < PAN_MOST * 3 / 2);
+    /* the LFO's PAN */
+    fresh();
+    snappy();
+    cur.v[V_LTARGET] = LT_PAN;
+    cur.v[V_LRATE] = 48;
+    cur.v[V_LDEPTH] = 100;
+    host_midi(0x90, 60, 100);
+    host_midi(0x90, 64, 100);
+    for (lo = hi = 0, both = 1, i = 0; i < 2u * FS / CTL; i++) {
+        host_render(buf, CTL);
+        a = snd.v[0].pan;
+        b = snd.v[1].pan;
+        lo = a < lo ? a : lo;
+        hi = a > hi ? a : hi;
+        both &= a == -b;
+    }
+    check("LFO to PAN: from side to side, two notes against each other", lo < -PAN_MOST * 9 / 10 && hi > PAN_MOST * 9 / 10 && lo >= -PAN_MOST && hi <= PAN_MOST && both);
+    cur.v[V_LDEPTH] = 10;
+    cur.x[X_SSPREAD] = 30;
+    fm1_in.notes = 0;
+    quiet();
+    host_midi(0x90, 60, 100);
+    for (lo = 99999, hi = -99999, i = 0; i < 2u * FS / CTL; i++) {
+        host_render(buf, CTL);
+        a = snd.v[snd.newest].pan;
+        lo = a < lo ? a : lo;
+        hi = a > hi ? a : hi;
+    }
+    check("... with SPREAD: a little, around the note's own place", hi - lo > PAN_MOST / 6 && hi - lo < PAN_MOST / 4 && lo + hi != 0 && abs(lo + hi) > PAN_MOST / 10);
+    /* nothing clicks: a low hum (65 Hz), of which only what differs between the sides is looked at */
+    fresh();
+    snappy();
+    cur.v[V_LTARGET] = LT_PAN;
+    cur.x[X_SSPREAD] = 100;
+    host_midi(0x90, 36, 127);
+    host_midi(0x90, 36, 127);
+    host_render(buf, 8192);
+    base = side_step(buf, 8192);
+    for (i = 0; i < 300u; i++) {
+        cur.x[X_SSPREAD] = (int16_t)(i & 1u ? 100 : 0);
+        host_render(buf, 544 + 32 * (i % 7u));
+        a = side_step(buf, 544 + 32 * (i % 7u));
+        m = a > m ? a : m;
+    }
+    printf("  SPREAD all the way: steps of %d, %d standing\n", m, base);
+    check("SPREAD from end to end under a note: no click", m < base * 3 / 2);
+    cur.x[X_SSPREAD] = 100;
+    for (i = 0; i < 16u; i++) {                         /* (nine notes held in turn: the ninth always takes one) */
+        host_midi(0x90, 28 + i % 9u, i % 9u ? 1 : 127);
+        host_render(buf, 1504);
+    }
+    for (m = 0, i = 0; i < 90u; i++) {                  /* stolen at many places of its wave, left and right */
+        host_render(buf, 64);
+        host_midi(0x90, 28 + (16u + i) % 9u, (16u + i) % 9u ? 1 : 127);      /* (one loud among quiet ones) */
+        host_render(buf + 128, 1504);
+        a = side_step(buf, 1568);
+        m = a > m ? a : m;
+    }
+    printf("  stolen: steps of %d\n", m);
+    check("a stolen voice: no click between the sides", m < base * 3);
+    quiet();
+    cur.v[V_MODE] = MODE_ONESHOT;
+    for (m = 0, i = 0; i < 12u; i++) {                  /* a one shot cut by LOOP in the middle of its wave */
+        cur.v[V_LOOP] = (int16_t)(20 + i);
+        host_midi(0x90, 36, 127);
+        for (k = 0; k < 60u && snd.v[snd.newest].on; k++) {
+            host_render(buf, 2048);
+            a = side_step(buf, 2048);
+            m = a > m ? a : m;
+        }
+        host_render(buf, 2048);
+    }
+    printf("  one shots: steps of %d\n", m);
+    check("the end of a one shot: no click between the sides", m < base * 3 && k < 60u);
+    cur.v[V_LOOP] = 100;
+    cur.v[V_MODE] = MODE_FORWARD;
+    host_midi(0x90, 36, 127);
+    host_render(buf, 2048);
+    quiet();
+    host_render(buf, 8192);
+    check("let go: both sides end in exact silence", peak(buf + 8192, 4096) == 0 && !snd.declick_s);
+    cur.v[V_MODE] = MODE_ONESHOT;
+    host_midi(0x90, 72, 100);
+    for (i = 0; i < 20u; i++)
+        host_render(buf, 44032);
+    check("a one shot, too", peak(buf, 44032) == 0 && !snd.declick_s);
+    host_midi(0x90, 60, 100);
+    host_render(buf, 1024);
+    app_audio_stop();
+    host_render(buf, 1024);
+    check("app_audio_stop: silent at once", peak(buf, 1024) == 0);
+    /* the page */
+    fresh();
+    turn(EN_ALGO, 0);
+    go(PG_STEREO);
+    turn(EN_K1, 60);
+    check("STEREO: KNOB 1 is SPREAD", cur.x[X_SSPREAD] == 60 && dirty);
+    for (i = 0; i < 5u; i++)
+        host_midi(0x90, 55 + 4 * i, 100);
+    for (i = k = 0; i < 125u; i++) {
+        host_render(buf, 704);
+        host_frame();
+        k += host_blits != 0u;
+    }
+    check("... voices that stand still: nothing drawn again", k <= 2u);
+    shot("stereo");
+    cur.v[V_LTARGET] = LT_PAN;
+    cur.v[V_LDEPTH] = 60;
+    cur.v[V_LRATE] = 32;
+    for (i = k = 0; i < 125u; i++) {
+        host_render(buf, 704);
+        host_frame();
+        k += host_blits != 0u;
+    }
+    check("... moved by the LFO: a few times a second", k >= 8u && k <= 20u);
+    shot("stereo_lfo");
+    go(PG_LFO);
+    check("LFO page: PAN needs no GRAIN mode", ink_rows(28, 40) > 0u && cur.v[V_MODE] != MODE_GRAIN);
+    shot("lfo_pan");
+    ui.slot = 4;
+    cur.x[X_SSPREAD] = 47;
+    preset_save(4);
+    power_cycle();
+    preset_load(4);
+    check("saved and there after power-on", cur.x[X_SSPREAD] == 47 && cur.v[V_LTARGET] == LT_PAN);
+    {
+        preset_t p;                                     /* one stored by 1.0: nothing where SPREAD is */
+        preset_default(&p, 0);
+        p.x[X_TCHANCE] = 64;
+        for (i = X_SSPREAD; i < X_MAX; i++)
+            p.x[i] = 0;
+        store_save(5, APP_ID, &p, sizeof p);
+        preset_load(5);
+        check("a preset saved by 1.0: in the middle, the rest kept", !cur.x[X_SSPREAD] && cur.x[X_TCHANCE] == 64);
+    }
+    fresh();
+}
+
 static void grain_lfo(void)
 {
     static const uint8_t V[4] = {V_GSIZE, V_GDENS, V_GSPREAD, V_GSCAN};
@@ -2571,6 +2803,7 @@ int main(void)
     grains();
     lfo_curve();
     grain_lfo();
+    stereo();
     resample();
     turing();
     places();

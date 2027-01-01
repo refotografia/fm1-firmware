@@ -12,10 +12,11 @@ typedef struct {
     uint8_t step[STEPS][CHORD];                  /* notes, 0: none; {TIE}; {0}: a rest */
     uint8_t turing[4];                           /* STEP (25 % * 2^(n / 8)), CHANGE, LENGTH, SPAN; {0}: the defaults */
     uint8_t places[4];                           /* the same of PLACES, STEP in PL_STEP; with a LENGTH it is on */
+    uint8_t spread;                              /* STEREO */
 } factory_t;
 static const factory_t FACTORY[] = {
     /* 1: HD01 */
-    {11, {{V_LEVEL, 100}, {V_CUTOFF, 40}, {V_CHORUS, 55}}, {{0}}, {2, 70, 16, 3}},
+    {11, {{V_LEVEL, 100}, {V_CUTOFF, 40}, {V_CHORUS, 55}}, {{0}}, {2, 70, 16, 3}, {0}, 35},
     /* 2: HD03, back and forth */
     {13, {{V_LEVEL, 100}, {V_MODE, MODE_PINGPONG}, {V_CUTOFF, 33}, {V_CHORUS, 25}}, {{0}}, {18, 100, 5, 4}},
     /* 3: HD09 held, the place drifting */
@@ -68,7 +69,7 @@ static const factory_t FACTORY[] = {
     {31, {{V_MODE, MODE_ONESHOT}, {V_CHORUS, 20}, {V_ATT, 0}, {V_REL, 88}}, {{0}}},
     /* 18: SINOS2, the bell held in the air, PLACES hopping through it */
     {32, {{V_MODE, MODE_GRAIN}, {V_START, 22}, {V_GSIZE, 48}, {V_GSPREAD, 12}, {V_GDENS, 32}, {V_GSCAN, 0}, {V_CUTOFF, 75},
-          {V_CHORUS, 50}, {V_ATT, 72}, {V_REL, 84}, {V_LRATE, 12}, {V_LDEPTH, 20}}, {{0}}, {0}, {0, 70, 12, 100}},
+          {V_CHORUS, 50}, {V_ATT, 72}, {V_REL, 84}, {V_LRATE, 12}, {V_LDEPTH, 20}}, {{0}}, {0}, {0, 70, 12, 100}, 35},
     /* 19: SINOS3 an octave down, rising out of nothing */
     {33, {{V_TUNE, -12}, {V_CUTOFF, 65}, {V_CHORUS, 60}, {V_ATT, 32}, {V_REL, 84}, {V_LRATE, 32}, {V_LDEPTH, 50}}, {{0}}},
     /* 20: SINOS4, one swell after the other: PLAY */

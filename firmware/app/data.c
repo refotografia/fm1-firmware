@@ -17,18 +17,18 @@ enum { V_START, V_LOOP, V_CUTOFF, V_CHORUS, V_CRATE, V_CDEPTH, V_WIDTH, V_ATT, V
        V_MODE, V_GSIZE, V_GSPREAD, V_GDENS, V_GSCAN, NV };
 enum { X_TON, X_TSTEP, X_TCHANGE, X_TLENGTH, X_TSPAN, X_TSEED, X_DSPEED, X_DFILTER, X_DPLACE, X_DGRAIN,
        X_PON, X_PSTEP, X_PCHANGE, X_PLENGTH, X_PRANGE, X_PSEED,
-       X_TSRC, X_TKEEP, X_TGRAV, X_TCHANCE, NX };      /* T: TURING, D: TIDE, P: PLACES */
+       X_TSRC, X_TKEEP, X_TGRAV, X_TCHANCE, X_SSPREAD, NX };      /* T: TURING, D: TIDE, P: PLACES, S: STEREO */
 enum { G_CHANNEL, G_PALETTE, G_LEDS, NG };
 enum { MODE_FORWARD, MODE_PINGPONG, MODE_ONESHOT, MODE_GRAIN, NMODE };
 enum { LEDS_OFF, LEDS_ON, LEDS_DIM, LEDS_ACTIVE, NLEDS };      /* the glow under the lit ones: ON, darker, none */
 enum { ST_REST, ST_NOTE, ST_TIE, NSTEP };
-enum { LT_START, LT_FILTER, LT_PITCH, LT_LEVEL, LT_SIZE, LT_DENS, LT_SPREAD, LT_SCAN };      /* L_TARGET */
+enum { LT_START, LT_FILTER, LT_PITCH, LT_LEVEL, LT_SIZE, LT_DENS, LT_SPREAD, LT_SCAN, LT_PAN };      /* L_TARGET */
 enum { F_INT, F_PCT, F_SIGN, F_CENT, F_ATT, F_REL, F_HZ, F_BPM, F_LIST, F_CHAN, F_DENS, F_SPCT, F_XPCT, F_TURN };
 _Static_assert(NV <= V_MAX && NX <= X_MAX, "the parameters fit the stored array");
 
 typedef struct { const char *name; int16_t lo, hi, def; uint8_t fmt; const char *const *list; } param_t;
 static const char *const L_SHAPE[] = {"SINE", "TRI", "RANDOM"};
-static const char *const L_TARGET[] = {"START", "FILTER", "PITCH", "LEVEL", "SIZE", "DENSITY", "SPREAD", "SCAN"};
+static const char *const L_TARGET[] = {"START", "FILTER", "PITCH", "LEVEL", "SIZE", "DENSITY", "SPREAD", "SCAN", "PAN"};
 static const char *const L_SCALE[] = {"CHROM", "MAJOR", "MINOR", "PENTA", "WHOLE"};
 static const char *const L_NOTE[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 static const char *const L_MODE[] = {"FORWARD", "PING-PONG", "ONE SHOT", "GRAIN"};
@@ -42,7 +42,7 @@ static const param_t PARAM[NV] = {
     [V_DEC] = {"DECAY", 0, 98, 64, F_ATT, 0},        [V_SUS] = {"SUSTAIN", 0, 100, 100, F_PCT, 0},
     [V_REL] = {"RELEASE", 0, 96, 56, F_REL, 0},      [V_LRATE] = {"RATE", 0, 72, 24, F_HZ, 0},
     [V_LDEPTH] = {"DEPTH", 0, 100, 0, F_PCT, 0},     [V_LSHAPE] = {"SHAPE", 0, 2, 0, F_LIST, L_SHAPE},
-    [V_LTARGET] = {"TARGET", 0, 7, 1, F_LIST, L_TARGET}, [V_TUNE] = {"TUNE", -24, 24, 0, F_SIGN, 0},
+    [V_LTARGET] = {"TARGET", 0, LT_PAN, 1, F_LIST, L_TARGET}, [V_TUNE] = {"TUNE", -24, 24, 0, F_SIGN, 0},
     [V_FINE] = {"FINE", -50, 50, 0, F_CENT, 0},      [V_RESO] = {"RESO", 0, 100, 0, F_PCT, 0},
     [V_LEVEL] = {"LEVEL", 0, 100, 80, F_PCT, 0},     [V_SCALE] = {"SCALE", 0, 4, 0, F_LIST, L_SCALE},
     [V_ROOT] = {"ROOT", 0, 11, 0, F_LIST, L_NOTE},   [V_TEMPO] = {"TEMPO", 30, 240, 90, F_BPM, 0},
@@ -68,6 +68,7 @@ static const param_t XPARAM[NX] = {
     [X_PRANGE] = {"RANGE", 0, 100, 50, F_PCT, 0},    [X_PSEED] = {"PLACES", 0, 9999, 0, F_INT, 0},
     [X_TSRC] = {"SOURCE", 0, 1, 0, F_LIST, L_SOURCE}, [X_TKEEP] = {"KEEP", 0, 2, 0, F_LIST, L_KEEP},
     [X_TGRAV] = {"GRAVITY", 0, 100, 0, F_PCT, 0},    [X_TCHANCE] = {"CHANCE", 0, 100, 100, F_PCT, 0},
+    [X_SSPREAD] = {"SPREAD", 0, 100, 0, F_PCT, 0},        /* (1.1: 0 as in what older ones stored, no new version) */
 };
 static const param_t GLOBAL[NG] = {
     [G_CHANNEL] = {"MIDI CH", 0, 16, 0, F_CHAN, 0},
@@ -215,6 +216,7 @@ static void preset_default(preset_t *p, uint32_t slot)
     if (slot < FACTORY_N) {
         factory_turing(p, slot);
         factory_places(p, slot);
+        p->x[X_SSPREAD] = FACTORY[slot].spread;
     }
     preset_source(p);
 }

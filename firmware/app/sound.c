@@ -3,6 +3,7 @@
 /* The sound (audio ISR): keys, MIDI and the sequencer to eight sample voices, HOLD, the mix. A voice reads its sample with linear
  * interpolation through the preset's start / loop region, forward (the end crossfaded into the beginning), ping-pong
  * or once, or as a cloud of short grains (GRAIN), then its filter and its envelope. One LFO for all voices; the mix goes through a stereo chorus.
+ * The mix has two parts, frame by frame: the middle, and what the right side has more of than it and the left less (pan.c).
  *
  * Main loop -> ISR: the volatile fields of snd, and the parameters in cur (single values, read once a block). */
 #include "../hal/fm1_cc.h"
@@ -37,6 +38,9 @@ typedef struct {
     uint8_t fsh, peak, jump;                     /* 15 - log2(fade); the attack is over; the place jumped: declick */
     grain_t g[NGRAIN];
     int32_t next;                                /* frames until the next grain */
+    uint8_t right;                               /* its side and distance (0 .. 256) from the middle; now, Q14 (pan.c) */
+    uint16_t far;
+    int32_t pan, last_s;                         /* last_s: last, of the side */
 } voice_t;
 
 static struct {
@@ -49,13 +53,14 @@ static struct {
     uint8_t cut_set, cho_set;
     uint8_t shed_in;                             /* blocks until the next voice may be shed */
     volatile uint16_t shed;                      /* ISR -> screen: voices shed since power-on */
-    uint32_t grain_rnd;
+    uint32_t grain_rnd, pan_rnd;
+    uint8_t pan_side;                            /* the side of the newest note */
     uint32_t lfo_ph, lfo_rnd, cho_ph, cho_w;     /* phases, a period 2^32; the random generator; the line's write place */
     int32_t lfo_a, lfo_b;                        /* RANDOM: from one value to the next */
     int32_t lfo;                                 /* this block's LFO times DEPTH, Q15 */
     int32_t cho_amt, cho_wid, cho_swp, cho_dl, cho_dr;   /* the chorus, gliding: Q14, Q14, Q8 frames; the two delays */
-    int32_t tail;                                /* what joins declick after this block */
-    int32_t level, declick;                      /* the smoothed output level (Q15); a stolen voice's step, fading */
+    int32_t tail, tail_s;                        /* what joins declick after this block */
+    int32_t level, declick, declick_s;           /* the smoothed output level (Q15); a stolen voice's step, fading; the side's */
     volatile uint8_t hold, stop_req, off_req;    /* HOLD on; silence now; release everything */
     volatile uint8_t keys_off;                   /* the keys select steps: new presses play nothing */
     volatile int8_t oct;
@@ -104,7 +109,15 @@ static __attribute__((noinline)) void lfo_tick(void)     /* once a block: it run
 #include "tide.c"
 #include "places.c"
 
+static int32_t glide(int32_t now, int32_t to)    /* an eighth of the way a block, there exactly in the end */
+{
+    int32_t d = to - now;
+    return d > -8 && d < 8 ? to : now + d / 8;
+}
+
 static int32_t lfo_to(int32_t target) { return cur.v[V_LTARGET] == target ? snd.lfo : 0; }
+
+#include "pan.c"
 
 static uint32_t note_inc(uint32_t note, const smp_t *s)          /* with the preset's tuning and the LFO */
 {
@@ -191,6 +204,12 @@ static voice_t *voice_oldest(int free)
     return v;
 }
 
+static void voice_cut(const voice_t *v)          /* it stops where it is: the step fades */
+{
+    snd.declick += v->last;
+    snd.declick_s += v->last_s;
+}
+
 /* Too much work for the chip starves the main loop: the panel, and the way a new firmware gets in. So above LOAD_MAX
  * (of 256; audio.c averages the load over ~93 ms) a voice goes every ~46 ms until it fits. */
 #define LOAD_MAX 218u                            /* 85 % */
@@ -200,7 +219,7 @@ static __attribute__((noinline)) void load_guard(void)   /* once a block */
     if (snd.shed_in)
         snd.shed_in--;
     else if (audio_cpu_q8 > LOAD_MAX && (v = voice_oldest(0)) != 0) {
-        snd.declick += v->last;
+        voice_cut(v);
         v->on = v->gate = 0;
         snd.shed_in = 64;
         snd.shed++;
@@ -230,7 +249,7 @@ static __attribute__((noinline)) void note_on(uint32_t note, uint32_t vel, uint3
     }
     v = voice_oldest(1);
     if (v->on)
-        snd.declick += v->last;
+        voice_cut(v);
     memset(v, 0, sizeof *v);
     v->on = v->down = v->gate = 1;
     v->note = (uint8_t)note;
@@ -238,6 +257,7 @@ static __attribute__((noinline)) void note_on(uint32_t note, uint32_t vel, uint3
     v->src = (uint8_t)src;
     v->smp = cur_smp;
     v->age = ++snd.age;
+    pan_start(v);
     voice_region(v);
     v->jump = 0;
     v->pos = (int32_t)v->start;
@@ -320,7 +340,7 @@ static __attribute__((noinline)) void snd_requests(void)
         snd.stop_req = 0;
         for (i = 0; i < NVOICE; i++)
             snd.v[i].on = snd.v[i].gate = 0;
-        snd.declick = snd.tail = 0;
+        snd.declick = snd.tail = snd.declick_s = snd.tail_s = 0;
         for (i = 0; i < CHO_N; i++)              /* (8 KB, once: an update or UBOOT follows) */
             cho_line[i] = 0;
     }
@@ -546,6 +566,7 @@ static __attribute__((noinline)) void voice_render(voice_t *v, int32_t *mix, uin
     static int32_t src[CTL];
     int32_t a1 = snd.a1, a2 = snd.a2, a3 = snd.a3, fin = snd.fin, ic1 = v->ic1, ic2 = v->ic2, step = v->step, in = v->in;
     int32_t vel = v->vel * 86, g0 = v->gain, gain, dg, out = 0, e;       /* vel 127: a third */
+    int32_t pan, dp, side = 0;
     uint32_t i, made = n;
     if (v->mode == MODE_GRAIN)
         grain_fill(v, src, n);
@@ -560,6 +581,9 @@ static __attribute__((noinline)) void voice_render(voice_t *v, int32_t *mix, uin
     v->gain = e * e >> 15;
     dg = v->gain - g0;                           /* a block's change, in 32 steps: gain carries 5 more bits */
     gain = g0 * (int32_t)CTL;
+    pan = v->pan * (int32_t)CTL;                 /* (and so does pan) */
+    dp = glide(v->pan, pan_to(v)) - v->pan;
+    v->pan += dp;
     FM1_IN_REG(mix);                             /* (a sixth off the loop) */
     for (i = 0; i < made; i++) {
         int32_t x, w1, w2;
@@ -572,27 +596,28 @@ static __attribute__((noinline)) void voice_render(voice_t *v, int32_t *mix, uin
         ic2 = 2 * w2 - ic2;
         gain += dg;
         out = (w2 >> 8) * ((gain >> 5) * vel >> 15) / 32768;     /* (rounds to zero: no DC left) */
-        mix[i] += out;
+        pan += dp;
+        side = out * (pan >> 5) >> 14;           /* (0 stays 0) */
+        mix[2u * i] += out;
+        mix[2u * i + 1u] += side;
     }
     v->ic1 = ic1;
     v->ic2 = ic2;
     v->last = out;
+    v->last_s = side;
     v->in = in;
     v->step = step;
     if (v->over) {                               /* a one shot, at its end */
-        for (; i < n; i++)
-            mix[i] += out;                       /* its last value to the block's end, and away from there */
+        for (; i < n; i++) {                     /* its last value to the block's end, and away from there */
+            mix[2u * i] += out;
+            mix[2u * i + 1u] += side;
+        }
         snd.tail += out;
+        snd.tail_s += side;
         v->on = v->gate = 0;
     }
     if (!v->env && !v->gate)
         v->on = 0;
-}
-
-static int32_t glide(int32_t now, int32_t to)    /* an eighth of the way a block, there exactly in the end */
-{
-    int32_t d = to - now;
-    return d > -8 && d < 8 ? to : now + d / 8;
 }
 
 /* a delay of f frames (Q8) back from frame w */
@@ -604,7 +629,8 @@ static inline int32_t cho_tap(uint32_t w, int32_t f)
 
 /* The chorus: the mix into a delay line, two taps swept against each other, left and right. The sweep narrows as RATE
  * rises, so the detuning stays below 3 %. CHORUS fades the dry sound down to half and the taps up to half; WIDTH 0
- * gives both sides both taps. No feedback: silence in, silence out 17 ms later. s: n (CTL) frames, out: stereo */
+ * gives both sides both taps. No feedback: silence in, silence out 17 ms later. s: n (CTL) frames, the
+ * middle and the side: the middle alone goes into the line, the side fades with the dry sound. out: stereo */
 static __attribute__((noinline)) void chorus(const int32_t *s, int32_t *out, uint32_t n)
 {
     int32_t to_amt = cur.v[V_CHORUS] * 16384 / 100, to_wid = cur.v[V_WIDTH] * 16384 / 100;
@@ -629,8 +655,8 @@ static __attribute__((noinline)) void chorus(const int32_t *s, int32_t *out, uin
     sl = CHO_MID + m - snd.cho_dl;
     sr = CHO_MID - m - snd.cho_dr;
     for (i = 0; i < n; i++, w++) {
-        int32_t l, r, dry, mid, side, q;
-        cho_line[w & (CHO_N - 1u)] = s[i];
+        int32_t l, r, dry, mid, side, q, c = s[2u * i], sd = s[2u * i + 1u];
+        cho_line[w & (CHO_N - 1u)] = c;
         dl += sl;
         dr += sr;
         amt += da;
@@ -639,9 +665,10 @@ static __attribute__((noinline)) void chorus(const int32_t *s, int32_t *out, uin
         r = cho_tap(w, dr >> 5);
         mid = (l + r) / 2;
         side = (l - r) / 2 * wid / 16384;
-        dry = s[i] - s[i] / 2 * q / 16384;
-        out[2u * i] = dry + (mid + side) / 2 * q / 16384;
-        out[2u * i + 1u] = dry + (mid - side) / 2 * q / 16384;
+        dry = c - c / 2 * q / 16384;
+        sd -= (sd >> 1) * q >> 14;
+        out[2u * i] = dry - sd + (mid + side) / 2 * q / 16384;
+        out[2u * i + 1u] = dry + sd + (mid - side) / 2 * q / 16384;
     }
     snd.cho_w = w;
     snd.cho_amt += da;
@@ -654,7 +681,7 @@ static __attribute__((noinline)) void chorus(const int32_t *s, int32_t *out, uin
 
 static void app_audio(int32_t *out, uint32_t n)
 {
-    static int32_t mix[CTL];
+    static int32_t mix[2u * CTL];                /* the middle and the side of each frame */
     uint32_t pkt, i, k, keys = fm1_in.notes, lit = 0;
     int any = 0;
     int32_t want, step, level, trem, low = KEY0 + 12 * snd.oct;
@@ -671,7 +698,7 @@ static void app_audio(int32_t *out, uint32_t n)
     tide_tick();
     filter_set();
     env_set();
-    for (i = 0; i < n; i++)
+    for (i = 0; i < 2u * n; i++)
         mix[i] = 0;
     for (k = 0; k < NVOICE; k++) {
         voice_t *v = &snd.v[k];
@@ -699,12 +726,15 @@ static void app_audio(int32_t *out, uint32_t n)
     step = (want - snd.level) / (int32_t)CTL;
     level = snd.level;
     for (i = 0; i < n; i++) {
-        int32_t s = mix[i] + snd.declick;
+        int32_t s = mix[2u * i] + snd.declick, d = mix[2u * i + 1u] + snd.declick_s;
         snd.declick -= snd.declick / 64 + (snd.declick > 0) - (snd.declick < 0);     /* ~1.5 ms; reaches 0 */
-        mix[i] = s > 65535 ? 65535 : s < -65535 ? -65535 : s;
+        snd.declick_s -= snd.declick_s / 64 + (snd.declick_s > 0) - (snd.declick_s < 0);
+        mix[2u * i] = s > 65535 ? 65535 : s < -65535 ? -65535 : s;
+        mix[2u * i + 1u] = d > 65535 ? 65535 : d < -65535 ? -65535 : d;
     }
     snd.declick += snd.tail;
-    snd.tail = 0;
+    snd.declick_s += snd.tail_s;
+    snd.tail = snd.tail_s = 0;
     chorus(mix, out, n);
     rs_take(out, trem, any);
     for (i = 0; i < n; i++) {
