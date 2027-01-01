@@ -65,6 +65,8 @@ recover. So the working order is always **host tests → browser emulator → ca
   which reads and writes the flash from the boot mode). Back up the flash first.
 - Newer FM-1s have another flash chip (UCUN, id `B36014`; older ones Puya, `856014`). Version 0.1
   neither saves nor updates on them: do not install it there. The transporter's web page (v0.1.0) refuses that chip.
+- Presets saved on the unit may not survive another firmware: on one FM-1 they were gone after a trip to AMB-1 and back.
+  Installing this firmware again keeps them. Write down the ones you care about before you change firmware.
 - Way back while a firmware still starts: `python3 tools/fm1_install.py --stock`, the web installer's "Return to
   official V15", or M-VAVE's own updater.
 

@@ -207,5 +207,7 @@ samples in one preset.
 8. First install done (0.2, 2026-12-31, a unit with UCUN flash, recovery hardware proven first): starts, sounds good,
    the screens work. Saving, MIDI over USB and resuming an install whose cable was pulled (0.7 over 0.7: nothing to erase) work, and so does
    leaving 0.7 for another firmware (AMB-1, 2027-01-01) and coming back from it, nothing else in between. The saved presets were
-   gone after that, cause not found yet: by its source AMB-1 writes elsewhere (0xFC000, 0xDC000), and so does our loader. To do: MIDI
+   gone after that, and a preset
+   saved on 0.7 is still there after installing 0.7 again, so they were lost on the AMB-1 side of the trip; how is not known: its
+   public source writes elsewhere (0xFC000, 0xDC000). To do: MIDI
    over TRS, a cut while a new version is written, polish.
