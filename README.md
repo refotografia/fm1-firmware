@@ -4,15 +4,16 @@ An eight-voice texture and drone sampler for the **M-VAVE FM-1** pocket synthesi
 
 > **Version 0.2 runs on a real FM-1**: one unit so far, a newer one (UCUN flash), installed over USB from the official
 > V15 on 2026-12-31. The audio load with all voices, saving and MIDI are still to be checked on it. 0.3, with its
-> own package identity, runs there too. 0.4 (the LEDs glow) has not been installed yet. The FM-1 has no
+> own package identity, runs there too. 0.5 (it plays by itself: TURING, TIDE) has not been reported from a unit yet. The FM-1 has no
 > recovery button: read [Safety](#safety) before you install anything.
 
-![The texture, grains, LFO and sequencer pages](docs/screens.png)
+![The texture, grains, TIDE and TURING pages](docs/screens.png)
 
 - Short recordings (hard disks, a coffee maker, a projector, a heater, church bells) as pitched, looping sounds; HOLD keeps notes for layers of drone
 - GRAIN mode: each voice a cloud of short pieces, frozen or moving through the sound at its own speed
 - Resampling: records what it plays as a new sound (in RAM, lost at power-off)
 - Filter, envelope, an LFO that also reaches the grains, stereo chorus, scales
+- Plays by itself: TURING, a phrase that slowly becomes another, each note as long as the preset's envelope; TIDE, three movements of minutes for the filter, the place in the recording and the grains
 - A 16-step sequencer with chords and ties, 32 presets (20 to start from), MIDI in over USB and TRS
 
 How it plays, control by control: [docs/SPEC.md](docs/SPEC.md).

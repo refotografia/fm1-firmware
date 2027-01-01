@@ -8,7 +8,7 @@
 #endif
 #define APP_SHORT "fft"          /* where the whole name does not fit */
 #ifndef APP_VERSION
-#define APP_VERSION "v0.4"       /* build.py --release X.Y; the package identity follows it */
+#define APP_VERSION "v0.5"       /* build.py --release X.Y; the package identity follows it */
 #endif
 #define APP_ID 0x3876C6BFu       /* this app's records in the store (store.c): every app its own */
 
@@ -54,15 +54,19 @@ static void app_buttons(uint32_t pressed)
         if (ui.page != PG_SAVE)
             page_go(PG_SAVE);
         else if (!ui.result) {
+            for (p = 0; p < PHRASE && !phrase_new; p++)          /* the phrase as it has become */
+                cur.phrase[p] = tur.cell[p];
             ui.result = preset_save(ui.slot) ? -1 : 1;
             ui.slot_used = (uint8_t)preset_used(ui.slot);
         }
     }
-    for (p = 0; p < PG_SAVE; p++)                /* a page button: its page, again: HOME; from SAVE: the page it covered */
+    for (p = 0; p < PG_SAVE; p++)                /* a page button: its page, again: its second one, HOME; from SAVE: the page it covered */
         if (pressed & panel_mask(PAGE[p].btn))
             page_go(ui.page == PG_SAVE && p == PG_HOME ? ui.back
                     : p == PG_HOME && ui.page == p && cur.v[V_MODE] == MODE_GRAIN ? PG_GRAIN     /* HOME again: the grains */
-                    : ui.page == p ? PG_HOME : p);
+                    : p == PG_SEQ ? (ui.page == PG_TURING ? PG_SEQ : ui.page == PG_SEQ ? PG_HOME : PG_TURING)
+                    : p == PG_LFO && ui.page == PG_LFO ? PG_TIDE
+                    : ui.page == p || (p == PG_LFO && ui.page == PG_TIDE) ? PG_HOME : p);
     if (pressed & panel_mask(B_ARP))
         snd.hold ^= 1u;
     if (pressed & panel_mask(B_PLAY))
@@ -102,6 +106,10 @@ static void app_knobs(void)
     if (s && ui.page == PG_SEQ) {
         rec.cursor = (uint8_t)wrap(rec.cursor + s, cur.v[V_LENGTH]);
         rec_reset();
+    } else if (s && ui.page == PG_TURING) {      /* another phrase; back: the one before */
+        phrase_make(&cur, (uint32_t)wrap(cur.x[X_TSEED] + s, 10000));
+        phrase_new = 1;
+        dirty = 1;
     } else if (s && ui.page != PG_SAVE) {
         uint32_t to = cur_smp;
         for (k = s < 0 ? -s : s; k; k--)
@@ -111,7 +119,10 @@ static void app_knobs(void)
     s = panel_enc(EN_ALGO);
     if (s && ui.page == PG_SEQ)
         step_type(rec.cursor, (uint32_t)wrap(cur.step[rec.cursor].type + s, NSTEP));
-    else if (s && ui.page != PG_SAVE) {
+    else if (s && ui.page == PG_TURING) {
+        cur.x[X_TON] = s > 0;
+        dirty = 1;
+    } else if (s && ui.page != PG_SAVE) {
         cur.v[V_MODE] = (int16_t)wrap(cur.v[V_MODE] + s, NMODE);
         dirty = 1;
     }
@@ -155,7 +166,7 @@ static void app_leds(void)
     if (snd.keys_off) {                          /* the steps on the white keys: filled ones lit, the cursor blinks; */
         glow = 0;                                /* the pattern's length glows */
         for (i = 0; i < STEPS; i++) {
-            if (seq.run && seq.step == i ? cur.step[i].type == ST_REST
+            if (seq_on(i) ? cur.step[i].type == ST_REST
                                          : i == rec.cursor ? blink : cur.step[i].type != ST_REST)
                 keys |= 1u << WHITE_KEY[i];
             if (i < (uint32_t)cur.v[V_LENGTH])

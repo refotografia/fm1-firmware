@@ -5,6 +5,7 @@
  * or once, or as a cloud of short grains (GRAIN), then its filter and its envelope. One LFO for all voices; the mix goes through a stereo chorus.
  *
  * Main loop -> ISR: the volatile fields of snd, and the parameters in cur (single values, read once a block). */
+#include "../hal/fm1_cc.h"
 #define NVOICE 8u
 #define KEY0 53                                  /* note key 0 is F3 */
 #define ENV_MAX ((1u << 24) - 1u)
@@ -100,6 +101,8 @@ static __attribute__((noinline)) void lfo_tick(void)     /* once a block: it run
     snd.lfo = x * cur.v[V_LDEPTH] / 100;
 }
 
+#include "tide.c"
+
 static int32_t lfo_to(int32_t target) { return cur.v[V_LTARGET] == target ? snd.lfo : 0; }
 
 static uint32_t note_inc(uint32_t note, const smp_t *s)          /* with the preset's tuning and the LFO */
@@ -124,7 +127,7 @@ static uint32_t note_inc(uint32_t note, const smp_t *s)          /* with the pre
 static void voice_region(voice_t *v)             /* the preset's start and loop, for a voice of the preset's sample */
 {
     uint32_t len = smp(v->smp)->len, start, n, i;
-    int32_t at = cur.v[V_START] * 32768 / 100 + lfo_to(LT_START) / 2;     /* the LFO: up to half the sample each way */
+    int32_t at = cur.v[V_START] * 32768 / 100 + (lfo_to(LT_START) + tide_to(TD_PLACE)) / 2;     /* each: up to half the sample each way */
     int fading = v->fade && v->pos >= (int32_t)(v->end - v->fade) && v->pos < (int32_t)v->end;
     if (fading && v->mode == (uint8_t)cur.v[V_MODE])
         return;                                  /* in the crossfade: finish it, move after */
@@ -321,8 +324,8 @@ static __attribute__((noinline)) void snd_requests(void)
  * coefficients shared and made once a block. Signals carry 8 bits below Q15 in it; coefficients are Q31. */
 static __attribute__((noinline)) void filter_set(void)
 {
-    /* the LFO: up to 50 % of the dial each way, ~4 octaves */
-    uint32_t want = (uint32_t)clampi(cur.v[V_CUTOFF] * 256 + lfo_to(LT_FILTER) * 100 / 256, 0, 25600), res = (uint32_t)cur.v[V_RESO], i, g, k, d, a1, a2;
+    /* the LFO, the TIDE: each up to 50 % of the dial each way, ~4 octaves */
+    uint32_t want = (uint32_t)clampi(cur.v[V_CUTOFF] * 256 + (lfo_to(LT_FILTER) + tide_to(TD_FILTER)) * 100 / 256, 0, 25600), res = (uint32_t)cur.v[V_RESO], i, g, k, d, a1, a2;
     snd.cut = snd.cut_set ? snd.cut + ((int32_t)want - snd.cut) / 8 : (int32_t)want;     /* glides: no steps */
     snd.cut_set = 1;
     i = (uint32_t)snd.cut >> 8;
@@ -379,11 +382,12 @@ static int32_t grain_rnd(void)                   /* -32768 .. 32767 */
     return (int32_t)(snd.grain_rnd >> 16) - 32768;
 }
 
-/* a GRAIN parameter with the LFO on it: half its dial each way */
+/* a GRAIN parameter with the LFO on it: half its dial each way; the TIDE: SIZE and DENSITY together, crumbs to a stream */
 static int32_t grain_val(uint32_t v, int32_t target)
 {
     int32_t lo = PARAM[v].lo, hi = PARAM[v].hi;
-    return clampi(cur.v[v] + lfo_to(target) * (hi - lo) / 65536, lo, hi);
+    int32_t m = lfo_to(target) + (target == LT_SIZE || target == LT_DENS ? tide_to(TD_GRAIN) : 0);
+    return clampi(cur.v[v] + m * (hi - lo) / 65536, lo, hi);
 }
 
 static void grain_start(voice_t *v, int32_t wait, int32_t scan)
@@ -550,6 +554,7 @@ static __attribute__((noinline)) void voice_render(voice_t *v, int32_t *mix, uin
     v->gain = e * e >> 15;
     dg = v->gain - g0;                           /* a block's change, in 32 steps: gain carries 5 more bits */
     gain = g0 * (int32_t)CTL;
+    FM1_IN_REG(mix);                             /* (a sixth off the loop) */
     for (i = 0; i < made; i++) {
         int32_t x, w1, w2;
         in = src[i] + step;
@@ -638,6 +643,7 @@ static __attribute__((noinline)) void chorus(const int32_t *s, int32_t *out, uin
     snd.cho_dr += sr;
 }
 
+#include "turing.c"
 #include "resample.c"
 
 static void app_audio(int32_t *out, uint32_t n)
@@ -655,6 +661,7 @@ static void app_audio(int32_t *out, uint32_t n)
     seq_tick(n);
     load_guard();
     lfo_tick();
+    tide_tick();
     filter_set();
     env_set();
     for (i = 0; i < n; i++)

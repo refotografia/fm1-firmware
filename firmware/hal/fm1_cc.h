@@ -8,3 +8,7 @@
 #pragma once
 
 #define FM1_INLINE static inline __attribute__((always_inline))
+
+/* The pointer as a value the compiler knows nothing about: it stays in a register instead of being worked out again
+ * from a constant address in every turn of a loop. No instruction of its own. (Added for app/sound.c voice_render.) */
+#define FM1_IN_REG(p) __asm__("" : "+r"(p))

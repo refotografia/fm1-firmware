@@ -82,18 +82,22 @@ int main(void)
         for (k = 0; k < 6u; k++)
             level(44032, &pk);
         check("a note is heard; a chord of four does not distort", i + 1u, note > 60 && pk < 24000);
-        if (notes) {
+        check(notes ? "its pattern is what PLAY plays" : "no pattern: TURING is", i + 1u, cur.x[X_TON] == !notes);
+        {
+            uint32_t secs = notes ? 5u : 24u;
             fm1_in.notes = 0;
             snd.off_req = 1;
             for (k = 0; k < 12u; k++)
                 host_render(buf, 44032);
             seq.run = 1;
             pk = 0;
-            for (k = 0; k < 5u; k++) {
+            for (k = 0; k < secs; k++) {
                 note = level(44032, &pk);
-                loud = note < loud ? note : loud;
+                loud = notes ? note < loud ? note : loud : !k || note > loud ? note : loud;
             }
-            check("its pattern plays", i + 1u, loud > 60 && pk < 24000);
+            if (getenv("FFT_LOUD"))
+                printf("  P%02u loudest second %.0f, peak %d\n", i + 1u, loud, pk);
+            check("... it sounds, and does not distort", i + 1u, loud > 60 && pk < 24000);
             seq.run = 0;
         }
         fm1_in.notes = 0;

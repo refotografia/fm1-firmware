@@ -43,6 +43,12 @@ ex.web_buttons(1 << 10);                     // PLAY
 render(20);
 ok(leds()[ex.web_button_id(10)] === 1, "PLAY held lights its LED");
 ex.web_buttons(0);
+ok(render(100) > 0.02, "PLAY on a fresh unit: it plays by itself (TURING)");
+ex.web_buttons(1 << 10);                     // and off again
+render(20);
+ex.web_buttons(0);
+render(300);
+ok(render(20) === 0, "PLAY again: silent");
 
 const draws = ex.web_screen_draws();
 ex.web_enc(3, 2);                            // KNOB 1

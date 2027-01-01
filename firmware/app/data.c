@@ -2,24 +2,27 @@
  * Copyright (C) 2026 Guilherme Maranhão */
 /* What a preset and the settings are: the parameters (their ranges, defaults, how they read on the screen), the
  * 16-step pattern, and their records in flash. Main loop writes, the audio ISR only reads single values.
- * Stored formats are append-only: new parameters go at the end of the enum (V_MAX leaves room), a sample is stored by
+ * Stored formats are append-only: new parameters go at the end of the X_ enum (X_MAX leaves room), a sample is stored by
  * its id (tools/gen_samples.py), slots keep their meaning. The sounds: SMP, then the ones resampled into RAM. */
 #define PRESETS 32u
 #define SLOT_SETTINGS 32u                        /* slots 0..31: the presets; 33..35 free */
 #define STEPS 16u
 #define CHORD 4u
 #define V_MAX 32u
+#define X_MAX 32u                                /* the parameters since 0.5, behind the steps in the record */
+#define PHRASE 16u                               /* TURING's places (turing.c) */
 
 enum { V_START, V_LOOP, V_CUTOFF, V_CHORUS, V_CRATE, V_CDEPTH, V_WIDTH, V_ATT, V_DEC, V_SUS, V_REL, V_LRATE, V_LDEPTH,
        V_LSHAPE, V_LTARGET, V_TUNE, V_FINE, V_RESO, V_LEVEL, V_SCALE, V_ROOT, V_TEMPO, V_GATE, V_SWING, V_LENGTH,
        V_MODE, V_GSIZE, V_GSPREAD, V_GDENS, V_GSCAN, NV };
+enum { X_TON, X_TSTEP, X_TCHANGE, X_TLENGTH, X_TSPAN, X_TSEED, X_DSPEED, X_DFILTER, X_DPLACE, X_DGRAIN, NX };   /* T: TURING, D: TIDE */
 enum { G_CHANNEL, G_PALETTE, G_LEDS, NG };
 enum { MODE_FORWARD, MODE_PINGPONG, MODE_ONESHOT, MODE_GRAIN, NMODE };
 enum { LEDS_OFF, LEDS_ON, LEDS_DIM, LEDS_ACTIVE, NLEDS };      /* the glow under the lit ones: ON, darker, none */
 enum { ST_REST, ST_NOTE, ST_TIE, NSTEP };
 enum { LT_START, LT_FILTER, LT_PITCH, LT_LEVEL, LT_SIZE, LT_DENS, LT_SPREAD, LT_SCAN };      /* L_TARGET */
-enum { F_INT, F_PCT, F_SIGN, F_CENT, F_ATT, F_REL, F_HZ, F_BPM, F_LIST, F_CHAN, F_DENS, F_SPCT };
-_Static_assert(NV <= V_MAX, "the parameters fit the stored array");
+enum { F_INT, F_PCT, F_SIGN, F_CENT, F_ATT, F_REL, F_HZ, F_BPM, F_LIST, F_CHAN, F_DENS, F_SPCT, F_XPCT, F_TURN };
+_Static_assert(NV <= V_MAX && NX <= X_MAX, "the parameters fit the stored array");
 
 typedef struct { const char *name; int16_t lo, hi, def; uint8_t fmt; const char *const *list; } param_t;
 static const char *const L_SHAPE[] = {"SINE", "TRI", "RANDOM"};
@@ -46,6 +49,13 @@ static const param_t PARAM[NV] = {
     [V_GSIZE] = {"SIZE", 0, 52, 36, F_REL, 0},       [V_GSPREAD] = {"SPREAD", 0, 100, 15, F_PCT, 0},
     [V_GDENS] = {"DENSITY", 0, 32, 28, F_DENS, 0},   [V_GSCAN] = {"SCAN", -100, 100, 10, F_SPCT, 0},
 };
+static const param_t XPARAM[NX] = {
+    [X_TON] = {"TURING", 0, 1, 0, F_INT, 0},         [X_TSTEP] = {"STEP", 0, 32, 16, F_XPCT, 0},
+    [X_TCHANGE] = {"CHANGE", 0, 100, 10, F_PCT, 0},  [X_TLENGTH] = {"LENGTH", 1, PHRASE, 8, F_INT, 0},
+    [X_TSPAN] = {"SPAN", 1, 4, 2, F_INT, 0},         [X_TSEED] = {"PHRASE", 0, 9999, 0, F_INT, 0},
+    [X_DSPEED] = {"SPEED", 0, 56, 29, F_TURN, 0},    [X_DFILTER] = {"FILTER", 0, 100, 0, F_PCT, 0},
+    [X_DPLACE] = {"PLACE", 0, 100, 0, F_PCT, 0},     [X_DGRAIN] = {"GRAINS", 0, 100, 0, F_PCT, 0},
+};
 static const param_t GLOBAL[NG] = {
     [G_CHANNEL] = {"MIDI CH", 0, 16, 0, F_CHAN, 0},
     [G_PALETTE] = {"COLOUR", 0, NPALETTES - 1, 2, F_INT, 0},
@@ -58,6 +68,8 @@ typedef struct {
     uint8_t smp_id, spare;
     int16_t v[V_MAX];
     step_t step[STEPS];
+    int16_t x[X_MAX];                            /* version 3 */
+    uint8_t phrase[PHRASE];
 } preset_t;
 typedef struct { uint16_t version; uint8_t preset, spare; int16_t g[8]; } settings_t;
 
@@ -65,6 +77,7 @@ static preset_t cur;                             /* what plays and what the page
 static settings_t set;
 static uint8_t cur_smp;                          /* cur's sound: smp()'s index */
 static uint8_t dirty;                            /* edits not saved */
+static volatile uint8_t phrase_new;              /* main loop -> ISR: cur.phrase is another one */
 static uint8_t smp_missing;                      /* the preset's sample is not in this build: the first one plays */
 
 #define RAM_N 10u                                /* resampled sounds (resample.c); 1 s each at most */
@@ -117,8 +130,36 @@ static int32_t scale_note(int32_t note)
     return n;
 }
 
-#define PRESET_VERSION 2u                        /* 2: the GRAIN parameters */
+#define PRESET_VERSION 3u                        /* 2: the GRAIN parameters; 3: x and the phrase */
 #include "factory.c"
+
+static int pattern_empty(const preset_t *p)
+{
+    uint32_t i;
+    for (i = 0; i < STEPS && p->step[i].type == ST_REST; i++)
+        ;
+    return i == STEPS;
+}
+
+static void phrase_make(preset_t *p, uint32_t seed)      /* the same one from the same number */
+{
+    uint32_t i, s;
+    p->x[X_TSEED] = (int16_t)seed;
+    for (i = 0; i < PHRASE; i++) {
+        s = (seed * PHRASE + i + 1u) * 2654435761u;
+        s = (s ^ s >> 15) * 2246822519u;
+        p->phrase[i] = (uint8_t)(s >> 24);
+    }
+}
+
+static void preset_x(preset_t *p, uint32_t slot)         /* what version 3 added: without a pattern TURING plays */
+{
+    uint32_t i;
+    for (i = 0; i < NX; i++)
+        p->x[i] = XPARAM[i].def;
+    p->x[X_TON] = (int16_t)pattern_empty(p);
+    phrase_make(p, slot + 1u);
+}
 
 static void preset_default(preset_t *p, uint32_t slot)
 {
@@ -130,15 +171,15 @@ static void preset_default(preset_t *p, uint32_t slot)
         p->v[i] = PARAM[i].def;
     if (slot < FACTORY_N)
         factory_load(p, slot);
+    preset_x(p, slot);
 }
 
-static void preset_check(preset_t *p)            /* never trust what was stored */
+static void preset_check(preset_t *p, uint32_t slot)     /* never trust what was stored */
 {
-    uint32_t i, k;
+    uint32_t i, k, was = p->version;
     if (p->version < 2u) {
         for (i = V_GSIZE; i <= V_GSCAN; i++)
             p->v[i] = PARAM[i].def;
-        p->version = PRESET_VERSION;
     }
     for (i = 0; i < NV; i++)
         p->v[i] = (int16_t)clampi(p->v[i], PARAM[i].lo, PARAM[i].hi);
@@ -149,6 +190,11 @@ static void preset_check(preset_t *p)            /* never trust what was stored 
         for (k = 0; k < CHORD; k++)
             s->note[k] &= 127u;
     }
+    if (was < 3u)                                /* (after its steps are sound) */
+        preset_x(p, slot);
+    for (i = 0; i < NX; i++)
+        p->x[i] = (int16_t)clampi(p->x[i], XPARAM[i].lo, XPARAM[i].hi);
+    p->version = PRESET_VERSION;
 }
 
 static void preset_load(uint32_t i)              /* an empty slot gives its factory preset, or the defaults */
@@ -157,7 +203,7 @@ static void preset_load(uint32_t i)              /* an empty slot gives its fact
     uint32_t k;
     preset_default(&p, i);
     store_load(i, APP_ID, &p, sizeof p);
-    preset_check(&p);
+    preset_check(&p, i);
     smp_missing = 1;
     for (k = 0; k < SMP_N + RAM_N; k++)
         if (smp(k)->id == p.smp_id && smp(k)->len) {
@@ -167,6 +213,7 @@ static void preset_load(uint32_t i)              /* an empty slot gives its fact
     if (smp_missing)
         cur_smp = 0;
     cur = p;
+    phrase_new = 1;
     set.preset = (uint8_t)i;
     dirty = 0;
 }
@@ -234,6 +281,18 @@ static void param_text(char *b, const param_t *p, int32_t v)     /* b: 12 bytes 
     case F_DENS:                                 /* 0.25 .. 4 grains at a time */
         b[0] = '0';
         fmt_fix(exp8(25, (uint32_t)v) < 100u ? b + 1 : b, (int32_t)exp8(25, (uint32_t)v), 2);
+        return;
+    case F_XPCT:                                 /* 25 .. 400 % */
+        fmt_int(b, (int32_t)exp8(25, (uint32_t)v));
+        add(b, "%", 12);
+        return;
+    case F_TURN:                                 /* 15 s .. 32 min */
+        v = (int32_t)exp8(15, (uint32_t)v);
+        if (v < 100)
+            fmt_int(b, v);
+        else
+            fmt_fix(b, v / 6, 1);
+        add(b, v < 100 ? "s" : "min", 12);
         return;
     case F_CHAN:
         if (!v) {

@@ -7,15 +7,19 @@ enum { SRC_KEY, SRC_MIDI, SRC_SEQ };             /* who plays a voice (sound.c) 
 #define KEY_VEL 100u
 static void note_on(uint32_t note, uint32_t vel, uint32_t src);
 static void release_all(uint32_t srcs);
+static void tur_load(void);                      /* turing.c */
+static void tur_tick(uint32_t n);
+static void tur_start(void);
 
 static struct {
     volatile uint8_t run;                        /* main loop -> ISR */
     volatile uint8_t step;                       /* ISR -> screen: the step being played */
-    uint8_t was, off, late;                      /* ISR: running; this step's gate is over; the pair's second step */
+    uint8_t was, off, late;                      /* ISR: what runs (1: the pattern, 2: TURING); this step's gate is over; the pair's second step */
     uint32_t acc;                                /* ISR: samples * BPM since the step began */
 } seq;
 static struct { uint8_t on, cursor, n, note[CHORD]; } rec;   /* step entry: the chord being played in */
 
+static int seq_on(uint32_t i) { return seq.run && !cur.x[X_TON] && seq.step == i; }   /* the pattern plays step i */
 static uint32_t seq_next(void) { return seq.step + 1u >= (uint32_t)cur.v[V_LENGTH] ? 0u : seq.step + 1u; }
 
 static __attribute__((noinline)) void seq_step(void)     /* a step begins */
@@ -32,17 +36,23 @@ static __attribute__((noinline)) void seq_step(void)     /* a step begins */
 
 static void seq_tick(uint32_t n)                 /* audio ISR, once a block */
 {
-    uint32_t run = seq.run, len;
+    uint32_t run = seq.run ? 1u + (uint32_t)cur.x[X_TON] : 0u, len;
+    if (phrase_new)
+        tur_load();
     if (run != seq.was) {
         seq.was = (uint8_t)run;
         release_all(1u << SRC_SEQ);
-        if (run) {
+        if (run == 2u)
+            tur_start();
+        else if (run) {
             seq.acc = 0;
             seq.step = seq.late = 0;
             seq_step();
         }
     }
-    if (!run)
+    if (run == 2u)
+        tur_tick(n);
+    if (run != 1u)
         return;
     /* a sixteenth is FS * 60 / 4 / BPM samples: compared times BPM, exact. SWING is the first one's share of a pair
      * (counted from PLAY, not by the step's number: a pattern of odd length keeps the tempo) */
@@ -64,6 +74,7 @@ static void seq_tick(uint32_t n)                 /* audio ISR, once a block */
 static void step_type(uint32_t i, uint32_t type)
 {
     step_t *s = &cur.step[i];
+    cur.x[X_TON] = 0;                            /* who writes a step wants to hear the steps */
     if (type == ST_NOTE && !s->n) {              /* a note step has a note: middle C until one is played in */
         s->n = 1;
         s->note[0] = 60;
@@ -91,6 +102,7 @@ static void rec_keys(uint32_t pressed, uint32_t held, int32_t base)   /* main lo
         memcpy(s->note, rec.note, CHORD);
         s->n = rec.n;
         s->type = ST_NOTE;
+        cur.x[X_TON] = 0;
         rec.n = 0;
         rec.cursor = (uint8_t)(rec.cursor + 1u >= (uint32_t)cur.v[V_LENGTH] ? 0u : rec.cursor + 1u);
         dirty = 1;

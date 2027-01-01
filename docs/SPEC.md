@@ -4,24 +4,26 @@
 
 fm1-firmware-thing (fft for short) is a texture and drone sampler for the M-VAVE FM-1. It plays short recordings
 built into the firmware as pitched, looping sounds, up to 8 at once. Notes can be latched to build layers of drone, shaped with a filter, an
-envelope, an LFO and a stereo chorus. A 16-step sequencer, stored with each preset, plays chords under the hands.
+envelope, an LFO, a very slow TIDE and a stereo chorus. It plays by itself: TURING, a phrase that slowly changes, each note as long as
+the preset's envelope, or a 16-step sequence; both are stored with each preset.
 The recordings are the author's own WAV files. The FM-1 has no audio input: fft plays samples, it records only itself (resampling).
 
 ## Controls
 
 | Control | What it does |
 | --- | --- |
-| 27 keys (F3..G5) | Play the current sample, pitched. With REC on: enter notes into the current step. On the SEQ page with REC off: the 16 white keys select steps 1..16 |
+| 27 keys (F3..G5) | Play the current sample, pitched. With REC on: enter notes into the current step. On the SEQUENCE page with REC off: the 16 white keys select steps 1..16 |
 | OCT- / OCT+ | Octave down / up, -3..+3. Lit while the octave is moved. Both held 5 s is the platform's recovery gesture and stays so |
 | ARP | HOLD on / off (the FM-1 has no key printed HOLD). On: released notes go on sounding, pressing a latched key again releases it. Off: all latched notes release |
 | HOME | Texture page; from any page. Pressed again in GRAIN mode: the GRAINS page, and back |
-| FX, ENV, LFO, EDIT, SCL, GLO | Their pages; pressed again: back to HOME |
-| SEQ | Sequencer page; pressed again: back to HOME |
-| PLAY | Start / stop the sequence, on any page |
-| REC | On the SEQ page: step entry on / off. On any other: the RESAMPLE page; again there: records what plays |
+| FX, ENV, EDIT, SCL, GLO | Their pages; pressed again: back to HOME |
+| LFO | The LFO page; again: TIDE; again: back to HOME |
+| SEQ | The TURING page; again: SEQUENCE; again: back to HOME |
+| PLAY | Start / stop, on any page: TURING when it is on, else the sequence |
+| REC | On the SEQUENCE page: step entry on / off. On any other: the RESAMPLE page; again there: records what plays |
 | SAVE | Once: asks which slot (PRESETS chooses, the current one is offered); again: stores the preset and settings. Any page button cancels |
-| SELECT | Choose the sound: the built-in ones, then the resampled ones by number; on the SEQ page: move the step cursor |
-| ALGORITHM | Loop mode: FORWARD, PING-PONG, ONE SHOT, GRAIN; on the SEQ page: step type NOTE, TIE, REST |
+| SELECT | Choose the sound: the built-in ones, then the resampled ones by number; on the SEQUENCE page: move the step cursor; on TURING: another phrase (back: the one before) |
+| ALGORITHM | Loop mode: FORWARD, PING-PONG, ONE SHOT, GRAIN; on the SEQUENCE page: step type NOTE, TIE, REST; on TURING: on / off |
 | PRESETS | Load preset 1..32 |
 | KNOB 1..4 | The four values of the current page |
 | MASTER | Output level |
@@ -34,15 +36,17 @@ The recordings are the author's own WAV files. The FM-1 has no audio input: fft 
 | FX | Chorus rate | Chorus depth | Chorus amount | Stereo width |
 | ENV | Attack | Decay | Sustain | Release |
 | LFO | Rate | Depth | Shape: sine, triangle, random | Target: start, filter, pitch, level; in GRAIN mode also size, density, spread, scan |
+| TIDE | Speed, a turn: 15 s..32 min | Filter depth | Place depth | Grains depth |
 | EDIT | Tune, semitones | Fine tune | Filter resonance | Preset level |
 | SCL | Scale: chromatic, major, minor, pentatonic, whole tone | Root | - | - |
 | GLO | MIDI channel: all, 1..16 | Palette | LEDs: off, on, dim, active | - |
-| SEQ | Tempo | Gate | Swing | Length, 1..16 steps |
+| TURING | Step, 25..400 % of the envelope | Change, 0..100 % | Length, 1..16 | Span, 1..4 octaves |
+| SEQUENCE | Tempo | Gate | Swing | Length, 1..16 steps |
 
 ## LEDs
 
 Every button and key glows faintly from power-on; what is on is fully lit: the page's button, a pressed button, HOLD,
-PLAY, REC, OCT- or OCT+ while the octave is moved, the keys that sound. On the SEQ page the white keys are the steps:
+PLAY, REC, OCT- or OCT+ while the octave is moved, the keys that sound. On the SEQUENCE page the white keys are the steps:
 filled ones lit, the cursor blinking, the rest of the pattern's length glowing, the other keys dark. LEDS on the GLO
 page: ON (this), DIM (a darker glow), ACTIVE (no glow, only what is on), OFF.
 
@@ -64,8 +68,15 @@ A drawing of what the page shapes in place of the waveform: the envelope's curve
 a wave to twelve across the screen, not to scale), the filter's curve,
 the scale's notes. FX and GLO show larger values; GLO also the audio load, the short name (fft) and the version.
 
-### SEQ
-Two rows of 8 step cells: empty, note, tie; the cursor framed, the playing step lit. Under them the notes of the
+### TIDE
+A line for each of the three, as wide as its depth, with a mark where it is now (four times a second).
+
+### TURING
+The phrase as bars, as high as their notes; the one that plays in the accent, those beyond LENGTH dim. Under it how long
+a step is in seconds and the note that plays (stopped: the scale). On top ON or OFF.
+
+### SEQUENCE
+TURING IS ON in the corner while PLAY plays that instead. Two rows of 8 step cells: empty, note, tie; the cursor framed, the playing step lit. Under them the notes of the
 cursor's step by name.
 
 ### RESAMPLE
@@ -107,6 +118,10 @@ The name fm1-firmware-thing and the version for about a second.
   the sample each way for the start, half the filter's dial (~4 octaves), an octave each way for the pitch (depth squared:
   10 % is 12 cents), down to silence for the level, half the dial for
   size, density, spread and scan (heard from the next grain on). A moved start is heard when the loop comes round.
+- TIDE: three chaotic circuits (after SLOTH in Tessera Synth), always running, that never repeat and never line up. SPEED is
+  about how long one turn of the filter's takes; the place's is slower (13/8), the grains' faster (5/8). Each has its depth,
+  0 in every preset until turned up: FILTER up to half the dial each way, PLACE the start up to half the sample each way,
+  GRAINS the size and the density together (crumbs to a stream), up to half their dials, only in GRAIN mode. They add to the LFO.
 - Effect: stereo chorus on the mix, two taps swept against each other around 12 ms; at most half wet; the sweep narrows
   at high rates so the detuning stays below 3 %. No other effects.
 - Scale: the keys (and step entry) give the scale note at or just below the key; MIDI notes play as sent.
@@ -115,6 +130,13 @@ The name fm1-firmware-thing and the version for about a second.
 
 ## Timing and sequencing
 
+- TURING: a phrase of LENGTH notes goes round; at each one CHANGE is the chance that it becomes another note and stays it.
+  0: always the same phrase, 100: never the same. A step is as long as the preset's envelope (attack, decay when SUSTAIN is
+  below 100 %, release; a ONE SHOT at least the recording's length) times STEP; the note is held for attack and decay, so
+  below 100 % the notes overlap, above there is silence between them. 60 ms a step at least. ENV changes it at once.
+- Its notes: the preset's scale and root (pentatonic while the scale is CHROM), SPAN octaves around C4, moved by OCT.
+- PLAY starts at the phrase's first note; SELECT on the page or another preset starts anew. SAVE keeps the phrase as it has become.
+- TURING is on in every preset without a pattern, off in those with one. Writing a step turns it off.
 - One pattern per preset: 1..16 steps (sixteenths), each NOTE with up to 4 notes, TIE or REST. TIE keeps the step before
   sounding, for long drones.
 - Tempo 30..240 BPM, gate 5..100 %, swing 50..75 %. The clock counts samples in the audio ISR.
@@ -126,7 +148,8 @@ The name fm1-firmware-thing and the version for about a second.
 
 ## What is stored
 
-- 32 presets, one store record each (slots 0..31): sample, loop mode, every page value but GLO's, the pattern, the tempo.
+- 32 presets, one store record each (slots 0..31): sample, loop mode, every page value but GLO's, the pattern, the tempo,
+  the phrase. Presets saved before 0.5 are kept: those with a pattern play it, the others get TURING.
 - Settings (slot 32): GLO values, the last preset. Slots 33..35 stay free.
 - Written only on SAVE, with the sound faded out for about 50 ms. Unsaved edits are lost at power-off and when another
   preset is loaded; a mark beside the preset number shows unsaved edits.
@@ -157,5 +180,6 @@ samples in one preset.
 4. Done: chorus and LFO; scales.
 5. Done: the sequencer.
 6. Done: the GRAIN mode; resampling.
-7. First install done (0.2, 2026-12-31, a unit with UCUN flash, recovery hardware proven first): starts, sounds good,
+7. Done (0.5): TURING and TIDE. Next: a second TURING for the place in the recording, and the written sequence as its source.
+8. First install done (0.2, 2026-12-31, a unit with UCUN flash, recovery hardware proven first): starts, sounds good,
    the screens work. To do: load measurements, saving and MIDI on the unit, polish.
