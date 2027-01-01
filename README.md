@@ -3,12 +3,15 @@
 An eight-voice texture and drone sampler for the **M-VAVE FM-1** pocket synthesizer: custom firmware, `fft` for short.
 
 > **Version 0.2 runs on a real FM-1**: one unit so far, a newer one (UCUN flash), installed over USB from the official
-> V15 on 2026-12-31. Saving works; the audio load with all voices and MIDI are still to be checked on it. 0.3, with its
+> V15 on 2026-12-31. Saving and MIDI over USB work, 8 voices at once load it 24 %, and an
+> install over the same version whose cable was pulled went on and finished. From 0.7 it went to another firmware (AMB-1) and back without trouble. MIDI over TRS is still to be checked. 0.3, with its
 > own package identity, runs there too. So does 0.5 (it plays by itself: TURING, TIDE). 0.6 too, with
 > PLACES, and 0.7, with SOURCE. The FM-1 has no
 > recovery button: read [Safety](#safety) before you install anything.
 
 ![The texture, grains, TIDE and TURING pages](docs/screens.png)
+
+**Listen:** [three minutes of it on a real FM-1](https://youtu.be/kDeFTfWUv_0) (YouTube).
 
 - Short recordings (hard disks, a coffee maker, a projector, a heater, church bells) as pitched, looping sounds; HOLD keeps notes for layers of drone
 - GRAIN mode: each voice a cloud of short pieces, frozen or moving through the sound at its own speed
@@ -73,3 +76,5 @@ your users the source. The recordings in `assets/samples/`: Guilherme Maranhão,
 
 M-VAVE and FM-1 are trademarks of their respective owners. This firmware is not affiliated with or endorsed by them,
 nor by Hügelton Instruments.
+
+*nani gigantum humeris insidentes*

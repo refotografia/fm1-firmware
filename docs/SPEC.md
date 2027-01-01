@@ -187,7 +187,7 @@ The name fm1-firmware-thing on two lines and the version, all in the large font,
 ## Open questions
 
 - The real audio load of 8 voices: P18 (GRAIN, DENSITY 4) showed 9 % with one voice (0.5) and 17 % with three (0.6, PLACES
-  on), so about 40 % is expected.
+  on); 8 notes over USB-MIDI showed 24 % (0.7, the preset not noted). Still to note: 8 voices in GRAIN at DENSITY 4.
 
 ## Out of scope for v1
 
@@ -205,4 +205,7 @@ samples in one preset.
 6. Done: the GRAIN mode; resampling.
 7. Done: TURING and TIDE (0.5), PLACES (0.6), SOURCE (0.7).
 8. First install done (0.2, 2026-12-31, a unit with UCUN flash, recovery hardware proven first): starts, sounds good,
-   the screens work. Saving works. To do: the load with 8 voices, MIDI on the unit, polish.
+   the screens work. Saving, MIDI over USB and resuming an install whose cable was pulled (0.7 over 0.7: nothing to erase) work, and so does
+   leaving 0.7 for another firmware (AMB-1, 2027-01-01) and coming back from it, nothing else in between. The saved presets were
+   gone after that, cause not found yet: by its source AMB-1 writes elsewhere (0xFC000, 0xDC000), and so does our loader. To do: MIDI
+   over TRS, a cut while a new version is written, polish.
