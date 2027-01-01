@@ -4,6 +4,7 @@
  * host serves a package over the SysEx protocol, the "device" flash starts as
  * another package's flash.bin (as if that firmware were installed).
  *   ldr_test OLD.fwsc NEW.fwsc */
+#include <setjmp.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,6 +19,17 @@ static size_t logical_len;
 static uint8_t rx[1024];
 static uint32_t rx_len, rx_full, now_ms, requests, erases, bad_range, record_cleared, f0_asked;
 static uint32_t flip_addr = 0xFFFFFFFFu, flip_seen, flip_on;   /* serve addr's flip_on-th reply with a byte changed */
+
+static jmp_buf power;
+static uint32_t ops, off_at = ~0u, dumb_at = ~0u;              /* the power goes at the off_at-th erase or write, half done;
+                                                                * the cable at the dumb_at-th request */
+static void cut(uint32_t off, uint32_t n)
+{
+    if (++ops == off_at) {
+        memset(nor + off, 0x5A, n / 2u);                        /* (what a cut erase or write leaves: anything) */
+        longjmp(power, 1);
+    }
+}
 
 static uint32_t pack7(const uint8_t *in, uint32_t n, uint8_t *out)
 {
@@ -49,7 +61,7 @@ static int ota_wire_send(const uint8_t *p, uint32_t n)
     if (u[2] == 0x11) return 0;
     addr = u[7] | u[8] << 8 | u[9] << 16 | (uint32_t)u[10] << 24;
     len = u[11] | u[12] << 8 | u[13] << 16;
-    requests++;
+    if (++requests >= dumb_at) return 0;              /* (unplugged: no answer) */
     memcpy(m, "\x00\x59\x30", 3);
     m[3] = (uint8_t)(len + 8); m[4] = (uint8_t)((len + 8) >> 8); m[5] = 0; m[6] = 0;
     memcpy(m + 7, &addr, 4);
@@ -87,6 +99,7 @@ static int ldr_erase(uint32_t off)
     if (off < 0x4000u || off >= 0xFC000u || (off & 0xFFFu) || (off >= 0x97000u && off < 0xE0000u)) bad_range++;
     if (off < 0x4000u) { printf("ERASE IN THE HEAD %#x\n", off); exit(1); }
     erases++;
+    cut(off, 0x1000);
     memset(nor + off, 0xFF, 0x1000);
     return 0;
 }
@@ -95,6 +108,7 @@ static int ldr_prog(uint32_t off, const void *p, uint32_t n)
     const uint8_t *s = p;
     uint32_t i;
     if (off < 0x4000u || off + n > 0x93000u || ((off & 0xFFu) + n) > 256u) bad_range++;
+    cut(off, n);
     for (i = 0; i < n; i++) nor[off + i] &= s[i];
     return 0;
 }
@@ -192,6 +206,39 @@ int main(int argc, char **argv)
     erases = 0; requests = 0;
     rc = ldr_session();
     bad += check("re-run with the same package erases nothing", rc == 0 && erases == 0);
+    /* an install cut anywhere, by the power or by the cable: the update record stays, so the loader comes back,
+     * and a second run completes it */
+    {
+        static uint8_t dev[sizeof nor];
+        static uint32_t total, reqs, kept = 1, whole = 1, n;       /* (static: they outlive the longjmp) */
+        memcpy(nor, old + ofo, 0x93000);
+        nor[0xE4F06] = 0x41;
+        memset(nor + 0xE4F00, 0, 112);
+        ota_wr16(nor + 0xE4F06, 0x5441u);
+        ota_wr16(nor + 0xE4F00, ota_crc16(nor + 0xE4F02, 78, 0));
+        memcpy(dev, nor, sizeof nor);
+        ops = requests = 0;
+        rc = ldr_session();
+        total = ops - 1u; reqs = requests - 2u;                 /* (the last erase is the record's, all is written) */
+        whole &= rc == 0 && erases > 50u;
+        static uint32_t j;
+        for (j = 0; j < 60u; j++) {                             /* 40 by the power, 20 by the cable */
+            memcpy(nor, dev, sizeof nor);
+            ops = requests = 0;
+            if (j < 40u) off_at = 1u + total * j / 40u + j % 17u;
+            else dumb_at = 1u + reqs * (j - 40u) / 19u;
+            rc = setjmp(power) ? 99 : ldr_session();
+            off_at = dumb_at = ~0u;
+            rx_full = 0;
+            n += rc == (j < 40u ? 99 : rc < 0 ? rc : 1);
+            kept &= ota_rd16(nor + 0xE4F06) == 0x5441u && ota_rd16(nor + 0xE4F00) == ota_crc16(nor + 0xE4F02, 78, 0);
+            whole &= ldr_session() == 0 && !memcmp(nor + 0x4000, logical + nfo + 0x4000, 0x93000 - 0x4000) &&
+                     !memcmp(nor, head, sizeof head) && nor[0xE4F06] == 0xFF;
+        }
+        printf("  %u of 60 cut short, of %u erases and writes, %u requests\n", n, total, reqs);
+        bad += check("cut by the power or the cable: the update record stays", n == 60u && kept);
+        bad += check("... and the next run completes the install", whole && bad_range == 0);
+    }
     /* a package for another chip key is refused before any erase */
     {
         uint8_t save = logical[nfo + 0x4000 + 5];

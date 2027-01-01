@@ -10,6 +10,7 @@
   firmware/FM-1_015.fwsc      M-VAVE's official V15 (Apache-2.0, vendor/m-vave/), for the installer's
                               return to V15 without a separate download
   webapp/installer/index.html installer.html, self-contained (fm1pkg.js, fm1ota.js, metadata inlined)
+  webapp/midi/index.html      midi_test.html: plays the FM-1 over USB-MIDI, one check at a time
   webapp/emu/                 the browser emulator (build/emu of web/emu/build.sh), when built
 
   web/make_site.py build/firmware.fwsc VERSION OUT_DIR [NAME]
@@ -90,6 +91,8 @@ def main(pkg, version, out, name=None):
         encoding="utf-8")
     for doc in ("LICENSE", "LICENSING.md"):
         shutil.copy(ROOT / doc, fw / doc)
+    (out / "webapp" / "midi").mkdir(exist_ok=True)
+    shutil.copy(HERE / "midi_test.html", out / "webapp" / "midi" / "index.html")
     emu = ROOT / "build" / "emu"
     if (emu / "emu.wasm").exists():
         shutil.copytree(emu, out / "webapp" / "emu", dirs_exist_ok=True)

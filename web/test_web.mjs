@@ -132,6 +132,35 @@ async function updater() {
   ok(e2 && e2.code === "notfound", "fm1ota.js: no device -> error code 'notfound'");
 }
 
+/* ------------------------------------------------- the MIDI test page --- */
+async function midiPage(html) {                  // every check run in no time, on a page and a port that only record
+  const made = [], ids = {}, sent = [];
+  const el = () => { const e = { on: {}, append() {}, addEventListener(t, f) { e.on[t] = f; } }; made.push(e); return e; };
+  const document = { getElementById: (id) => (ids[id] ??= el()), createElement: el };
+  const port = { name: "Felucca", state: "connected", send: (m) => sent.push([...m]) };
+  const navigator = { requestMIDIAccess: async () => ({ outputs: new Map([["x", { name: "Other", state: "connected" }], ["f", port]]) }) };
+  let wait = (f) => setImmediate(f);
+  new Function("document", "navigator", "window", "setTimeout", html.match(/<script>([\s\S]*)<\/script>/)[1])(
+    document, navigator, { addEventListener() {} }, (f, ms) => wait(f, ms));
+  await ids.connect.on.click();
+  const tests = made.filter((e) => e.on.click && e !== ids.connect && e !== ids.stop);
+  const sounding = (upTo) => { const s = new Set(); for (const [st, n] of upTo) s[st >> 4 === 9 ? "add" : "delete"](`${st & 15} ${n}`); return s.size; };
+  let good = tests.length === 7, most = 0;
+  for (const t of tests) {
+    sent.length = 0;
+    await t.on.click();
+    for (let i = 1; i <= sent.length; i++) most = Math.max(most, sounding(sent.slice(0, i)));
+    good &&= sent.length > 0 && sounding(sent) === 0 && sent.every(([st, n, v]) => [8, 9].includes(st >> 4) && n < 128 && v < 128);
+  }
+  ok(good && most === 8, "MIDI page: seven checks, every note ended, eight at once");
+  sent.length = 0;
+  let asleep = 0;
+  wait = () => { asleep++; };                     // (the first wait never ends: Stop in the middle of a note)
+  tests[0].on.click();
+  ids.stop.on.click();
+  ok(asleep === 1 && sent.length === 2 && sounding(sent) === 0, "MIDI page: Stop ends the notes that sound");
+}
+
 /* ------------------------------------------------- the installer page (make_site.py) --- */
 async function site() {
   const pkg = join(FW_ROOT, "build/firmware.fwsc");
@@ -147,6 +176,7 @@ async function site() {
   let parsed = true;
   try { new Function(script); } catch (e) { parsed = false; console.log(e); }
   ok(parsed, "installer page: its script parses");
+  await midiPage(readFileSync(join(out, "webapp/midi/index.html"), "utf8"));
   ok(existsSync(join(out, "firmware/firmware-test.fwsc")) && existsSync(join(out, "firmware/LICENSES/index.html")),
     "installer page: the package and its licences beside it");
 }

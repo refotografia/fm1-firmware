@@ -1,0 +1,95 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     Copyright (C) 2026 Guilherme Maranhão
+     Plays the FM-1 over USB-MIDI, one check at a time: what to do, what to hear. web/make_site.py puts it in the package. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FM-1 MIDI test</title>
+<style>
+  :root { --bg: #fff; --fg: #000; --dim: #666; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #000; --fg: #fff; --dim: #999; } }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: 32px 16px; }
+  h1 { font-size: 24px; font-weight: 600; margin: 0 0 16px; }
+  p { margin: 0 0 16px; }
+  ol { list-style: none; margin: 16px 0; padding: 0; }
+  li { display: grid; grid-template-columns: 140px 1fr; gap: 16px; align-items: center; padding: 8px 0; }
+  li span { color: var(--dim); font-size: 14px; }
+  button { font: inherit; background: var(--fg); color: var(--bg); border: 0; padding: 8px 16px; cursor: pointer; }
+  button:disabled { opacity: .3; cursor: default; }
+  #status { font-weight: 600; min-height: 1.5em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>FM-1 MIDI test</h1>
+  <p>Connect the FM-1 by USB and close other apps that use MIDI. PLAY and HOLD off; GLO: MIDI CH on ALL.</p>
+  <p><button id="connect">Connect</button></p>
+  <p id="status" role="status"></p>
+  <ol id="tests"></ol>
+  <p><button id="stop" disabled>Stop all notes</button></p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let out = null, run = 0;
+const held = new Set();                                   // "channel note" of what sounds, to end it
+const on = (n, v = 100, ch = 1) => { out.send([0x90 | (ch - 1), n, v]); held.add(`${ch} ${n}`); };
+const off = (n, ch = 1) => { out.send([0x80 | (ch - 1), n, 0]); held.delete(`${ch} ${n}`); };
+const silence = () => { for (const k of [...held]) { const [ch, n] = k.split(" ").map(Number); off(n, ch); } };
+const TESTS = [
+  ["One note", "C4 for 2 seconds, then its release.", async (w) => { on(60); await w(2000); off(60); }],
+  ["Scale", "Eight notes going up from C3.", async (w) => {
+    for (const n of [48, 50, 52, 53, 55, 57, 59, 60]) { on(n); await w(450); off(n); await w(50); } }],
+  ["Velocity", "The same note four times, each louder.", async (w) => {
+    for (const v of [15, 45, 80, 127]) { on(60, v); await w(700); off(60); await w(500); } }],
+  ["Chord", "Three notes together; they end one by one.", async (w) => {
+    for (const n of [48, 55, 64]) on(n);
+    await w(2000);
+    for (const n of [64, 55, 48]) { off(n); await w(900); } }],
+  ["8 voices", "Eight notes for 20 seconds. Press GLO: VOICES 8, and read LOAD.", async (w) => {
+    for (const n of [36, 43, 48, 52, 55, 60, 64, 67]) { on(n, 80); await w(250); }
+    await w(20000); }],
+  ["Fast notes", "300 notes in 9 seconds, then silence: no note may stay on.", async (w) => {
+    for (let i = 0; i < 300; i++) { const n = 48 + (i * 7) % 25; on(n); await w(20); off(n); await w(10); } }],
+  ["Channels", "C4 on channel 1, G4 on channel 2. With GLO, MIDI CH on 2: only G4.", async (w) => {
+    on(60, 100, 1); await w(1200); off(60, 1); await w(500); on(67, 100, 2); await w(1200); off(67, 2); }],
+];
+const buttons = TESTS.map(([name, hear, play]) => {
+  const li = document.createElement("li"), b = document.createElement("button"), s = document.createElement("span");
+  b.textContent = name; b.disabled = true; s.textContent = hear;
+  li.append(b, s); $("tests").append(li);
+  b.addEventListener("click", async () => {
+    const me = ++run;                                     // a new test, or Stop, ends the one that plays
+    silence();
+    $("status").textContent = `${name} ...`;
+    try {
+      await play(async (ms) => { await sleep(ms); if (me !== run) throw "stopped"; });
+      silence();
+      $("status").textContent = `${name}: sent`;
+    } catch (e) { if (e !== "stopped") lost(); }
+  });
+  return b;
+});
+function enable(yes) { for (const b of [...buttons, $("stop")]) b.disabled = !yes; }
+function lost() { run++; out = null; held.clear(); enable(false); $("status").textContent = "The FM-1 was disconnected. Press Connect."; }
+$("stop").addEventListener("click", () => { run++; try { silence(); $("status").textContent = "Stopped"; } catch (e) { lost(); } });
+$("connect").addEventListener("click", async () => {
+  if (!navigator.requestMIDIAccess) { $("status").textContent = "Open this page in Chrome or Edge."; return; }
+  let midi;
+  try { midi = await navigator.requestMIDIAccess(); }
+  catch (e) { $("status").textContent = "MIDI access was not allowed: allow it in the site settings (address bar)."; return; }
+  const all = [...midi.outputs.values()].filter((o) => o.state === "connected");
+  out = all.find((o) => /fm-1|felucca|composite|sinco|usb-midi/i.test(o.name || "")) || null;
+  enable(!!out);
+  $("status").textContent = out ? `Connected: ${out.name}`
+    : `FM-1 not found. MIDI outputs: ${all.map((o) => o.name).join(", ") || "none"}`;
+  midi.onstatechange = () => { if (out && out.state !== "connected") lost(); };
+});
+window.addEventListener("pagehide", () => { if (out) silence(); });
+</script>
+</body>
+</html>

@@ -94,3 +94,5 @@ Or with the web installer, from a local copy of the site (Web MIDI needs `localh
 python3 web/make_site.py build/firmware.fwsc dev build/site
 python3 -m http.server -d build/site 8000    # open http://localhost:8000/webapp/installer/
 ```
+
+The same site has a MIDI check at http://localhost:8000/webapp/midi/: it plays the FM-1 over USB and says what to hear.
