@@ -109,14 +109,14 @@ static void screen(void)
     static const char *const PN[10] = {"home", "fx", "env", "lfo", "edit", "scl", "glo", "seq", "turing", "tide"};
     uint32_t i, k;
     int all = 1;
-    const char *c = APP_NAME;
+    const char *c = APP_NAME APP_VERSION;
     host_boot();
     host_frame();
-    check("boot: the name drawn", ink_rows(92, 145) > 20u && ink_rows(0, 80) == 0u);
+    check("boot: the name drawn", ink_rows(58, 127) > 35u && ink_rows(142, 177) > 15u && ink_rows(0, 58) == 0u);
     for (; *c; c++)
-        all &= glyph_at(&AF_M, (uint8_t)*c) >= 0;
-    check("boot: every character of APP_NAME is in its font", all);
-    check("... and the name fits the screen", text_w(&AF_M, APP_NAME) <= 232);
+        all &= glyph_at(&AF_L, (uint8_t)*c) >= 0;
+    check("boot: every character of the name and the version is in the large font", all);
+    check("... and the name fits the screen", text_w(&AF_L, APP_LINE1) <= 232 && text_w(&AF_L, APP_LINE2) <= 232 && !strcmp(APP_NAME, "fm1-firmware-thing"));
     shot("boot");
     for (i = 0; i < 70u; i++)
         host_frame();

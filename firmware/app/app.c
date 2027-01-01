@@ -4,11 +4,13 @@
  * the controls, the LEDs; the parts are data.c (presets), seq.c (the pattern), sound.c (the audio ISR), ui.c (the
  * screens), included below in dependency order. */
 #ifndef APP_NAME
-#define APP_NAME "fm1-firmware-thing"
+#define APP_NAME APP_LINE1 APP_LINE2
+#define APP_LINE1 "fm1-firmware-"                /* the start screen's two lines: in the large font it is too wide for one */
+#define APP_LINE2 "thing"
 #endif
 #define APP_SHORT "fft"          /* where the whole name does not fit */
 #ifndef APP_VERSION
-#define APP_VERSION "v0.5"       /* build.py --release X.Y; the package identity follows it */
+#define APP_VERSION "v0.6"       /* build.py --release X.Y; the package identity follows it */
 #endif
 #define APP_ID 0x3876C6BFu       /* this app's records in the store (store.c): every app its own */
 

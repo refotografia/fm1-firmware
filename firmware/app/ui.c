@@ -428,8 +428,9 @@ static void ui_draw(void)
     }
     if (ui.splash) {
         if (!ui.sig[0]) {
-            draw_text_line(0, 98, 240, &AF_M, APP_NAME, T_TEXT, T_BG, 1);
-            draw_text_line(0, 128, 240, &AF_S, APP_VERSION, T_MID, T_BG, 1);
+            draw_text_line(0, 58, 240, &AF_L, APP_LINE1, T_TEXT, T_BG, 1);
+            draw_text_line(0, 92, 240, &AF_L, APP_LINE2, T_TEXT, T_BG, 1);
+            draw_text_line(0, 142, 240, &AF_L, APP_VERSION, T_ACCENT, T_BG, 1);
             ui.sig[0] = 1;
         }
         return;

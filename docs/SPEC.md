@@ -86,7 +86,7 @@ The length, large; REC: RECORD, PLAY A NOTE (armed, nothing sounds yet) or RECOR
 The target slot, whether it is used, and the result: SAVED or SAVE FAILED.
 
 ### Start
-The name fm1-firmware-thing and the version for about a second.
+The name fm1-firmware-thing on two lines and the version, all in the large font, for about a second.
 
 ## Sound
 

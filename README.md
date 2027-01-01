@@ -4,7 +4,7 @@ An eight-voice texture and drone sampler for the **M-VAVE FM-1** pocket synthesi
 
 > **Version 0.2 runs on a real FM-1**: one unit so far, a newer one (UCUN flash), installed over USB from the official
 > V15 on 2026-12-31. The audio load with all voices, saving and MIDI are still to be checked on it. 0.3, with its
-> own package identity, runs there too. 0.5 (it plays by itself: TURING, TIDE) has not been reported from a unit yet. The FM-1 has no
+> own package identity, runs there too. So does 0.5 (it plays by itself: TURING, TIDE). The FM-1 has no
 > recovery button: read [Safety](#safety) before you install anything.
 
 ![The texture, grains, TIDE and TURING pages](docs/screens.png)
