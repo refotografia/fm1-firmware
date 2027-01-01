@@ -2,12 +2,10 @@
 
 An eight-voice texture and drone sampler for the **M-VAVE FM-1** pocket synthesizer: custom firmware, `fft` for short.
 
-> **Version 0.2 runs on a real FM-1**: one unit so far, a newer one (UCUN flash), installed over USB from the official
-> V15 on 2026-12-31. Saving and MIDI over USB work, 8 voices at once load it 24 %, and an
-> install over the same version whose cable was pulled went on and finished. From 0.7 it went to another firmware (AMB-1) and back without trouble. MIDI over TRS is still to be checked. 0.3, with its
-> own package identity, runs there too. So does 0.5 (it plays by itself: TURING, TIDE). 0.6 too, with
-> PLACES, and 0.7, with SOURCE; 0.8 (the presets tuned by ear) has not been reported from a unit yet. The FM-1 has no
-> recovery button: read [Safety](#safety) before you install anything.
+> **It runs on a real FM-1**, one unit so far, a newer one (UCUN flash): every version from 0.5 to 0.8 was played on it.
+> Saving, MIDI over USB and installing from the official V15 and from another firmware work, and so does leaving for
+> another one; 8 voices at once load it 24 %. Still to be checked: MIDI over TRS, the older FM-1s (Puya flash).
+> The FM-1 has no recovery button: read [Safety](#safety) before you install anything.
 
 ![The texture, grains, TIDE and TURING pages](docs/screens.png)
 
@@ -22,6 +20,16 @@ An eight-voice texture and drone sampler for the **M-VAVE FM-1** pocket synthesi
 - A 16-step sequencer with chords and ties, 32 presets (20 to start from), MIDI in over USB and TRS
 
 How it plays, control by control: [docs/SPEC.md](docs/SPEC.md).
+
+## Install
+
+1. Download `fm1-firmware-thing-X.Y-instalador.zip` from the [releases](https://github.com/refotografia/fm1-firmware/releases)
+   and unpack it. Charge the FM-1 and connect it by USB, directly to the computer.
+2. In that folder: `python3 -m http.server 8000`, then open http://localhost:8000/ in Chrome or Edge and press Install.
+   If the cable comes off, connect it again and press Install again.
+3. Press PLAY: it plays by itself. PRESETS goes through the 20 it comes with.
+
+To leave, install any other firmware the same way from its own page, or press "Return to official V15" on this one.
 
 Built on the **FM-1 Firmware Kit**: the platform of [Felucca](https://github.com/hugelton/Felucca) (Leo Kuroshita,
 Hügelton Instruments) as [M-Vave-OP1](https://github.com/janschulten/m-vave-op1) runs it.

@@ -177,7 +177,7 @@ The name fm1-firmware-thing on two lines and the version, all in the large font,
   preset is loaded; a mark beside the preset number shows unsaved edits.
 - Sample identities are stable ids, never reused. A preset whose sample is missing loads the first one and says so.
 - Empty slots 1..20 load a factory preset (firmware/app/factory.c: page values, a pattern, TURING's STEP, CHANGE, LENGTH and
-  SPAN; tuned by ear on the unit in 0.8), the others the plain defaults. A stored preset takes
+  SPAN, in P18 also PLACES, on; tuned by ear on the unit in 0.8 and 1.0), the others the plain defaults. A stored preset takes
   its slot over for good: the factory one cannot be brought back on the unit.
 
 ## MIDI
@@ -204,7 +204,7 @@ samples in one preset.
 4. Done: chorus and LFO; scales.
 5. Done: the sequencer.
 6. Done: the GRAIN mode; resampling.
-7. Done: TURING and TIDE (0.5), PLACES (0.6), SOURCE (0.7). The factory presets tuned from use on the unit (0.8).
+7. Done: TURING and TIDE (0.5), PLACES (0.6), SOURCE (0.7). The factory presets tuned from use on the unit (0.8, 1.0).
 8. First install done (0.2, 2026-12-31, a unit with UCUN flash, recovery hardware proven first): starts, sounds good,
    the screens work. Saving, MIDI over USB and resuming an install whose cable was pulled (0.7 over 0.7: nothing to erase) work, and so does
    leaving 0.7 for another firmware (AMB-1, 2027-01-01) and coming back from it, nothing else in between. The saved presets were

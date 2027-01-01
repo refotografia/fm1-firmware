@@ -74,7 +74,19 @@ static void notes_kept(void)
                 ok = 0;
             }
         }
+        ok &= cur.x[X_PON] == (NOTES[i].n == 18u);      /* PLACES: in P18 alone */
         check("as noted on the unit", NOTES[i].n, ok);
+    }
+    {
+        static const char *const P18[4] = {"1/16", "70%", "12", "100%"};
+        int ok = 1;
+        preset_load(17);
+        for (k = 0; k < 4u; k++) {
+            char b[16];
+            param_text(b, &XPARAM[X_PSTEP + k], cur.x[X_PSTEP + k]);
+            ok &= !strcmp(b, P18[k]);
+        }
+        check("its PLACES as noted", 18, ok);
     }
     preset_load(0);
 }
